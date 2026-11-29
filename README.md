@@ -33,7 +33,7 @@ kx is your AI coding assistant. It can:
 - **Search conversations** with full-text search
 
 **Limitations:**
-- File and shell tools run under sandbox; outside that surface kx suggests changes rather than applying them.
+- The file tools read and write inside the project directory only, and commands the agent runs are confined by the OS sandbox.
 - An LLM provider must be available: an API key in the environment, a running Ollama, or the Claude Code or OpenCode CLI (see [Requirements](#requirements)).
 
 ## Requirements
@@ -288,16 +288,12 @@ For the complete step-by-step guide, provider options, and customization: [deplo
 If you already have `kx` installed:
 
 ```bash
-kx serve --auth-token mysecrettoken
-kx serve --host 0.0.0.0 --port 9000 --auth-token mysecrettoken --workers 8
-```
-
-The auth token can also be set via environment variable:
-
-```bash
-export KERNEX_AUTH_TOKEN=mysecrettoken
+export KERNEX_AUTH_TOKEN="$(openssl rand -hex 32)"
 kx serve
+kx serve --host 0.0.0.0 --port 9000 --workers 8
 ```
+
+The token must be at least 32 bytes; kx refuses to start with a shorter one. It can also be passed with `--auth-token`.
 
 ### Flags
 
@@ -337,11 +333,16 @@ curl -s -X POST http://localhost:8080/run \
 curl -s http://localhost:8080/jobs/<job_id> \
   -H "Authorization: Bearer <token>" | jq .
 
-# Webhook trigger (e.g. from GitHub Actions)
+# Webhook trigger (e.g. from GitHub Actions). The server must have
+# KERNEX_WEBHOOK_SECRET_PR_REVIEW set, and the request carries an
+# HMAC-SHA256 of the body made with that secret.
+BODY='{"message": "PR #42: add user auth endpoint"}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KERNEX_WEBHOOK_SECRET_PR_REVIEW" | awk '{print $NF}')
 curl -s -X POST http://localhost:8080/webhook/pr-review \
   -H "Authorization: Bearer <token>" \
+  -H "X-Hub-Signature-256: sha256=$SIG" \
   -H "Content-Type: application/json" \
-  -d '{"message": "PR #42: add user auth endpoint"}'
+  -d "$BODY"
 ```
 
 ## Subcommands
@@ -398,7 +399,6 @@ Always use MyError instead of anyhow.
 # Provider settings
 [provider]
 model = "claude-sonnet-4-6"          # Model to use
-max_turns = 10                       # Max agentic turns per request
 timeout_secs = 300                   # Request timeout in seconds
 ```
 

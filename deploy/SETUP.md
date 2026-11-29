@@ -82,7 +82,7 @@ the `kx_data` volume. Subsequent restarts skip this and use the persisted state.
 
 ```bash
 curl http://localhost:8080/health
-# {"status":"ok","queued":0,"running":0,"done":0,"failed":0}
+# {"status":"ok","version":"0.12.0","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
 ```
 
 ---
@@ -141,7 +141,7 @@ Caddy obtains a TLS certificate automatically on first start.
 
 ```bash
 curl https://api.yourdomain.com/health
-# {"status":"ok","queued":0,"running":0,"done":0,"failed":0}
+# {"status":"ok","version":"0.12.0","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
 ```
 
 ---
@@ -196,23 +196,25 @@ curl -s https://api.yourdomain.com/jobs \
 
 Trigger a job from an external system (GitHub Actions, CI pipelines, etc.):
 
-```bash
-curl -s -X POST https://api.yourdomain.com/webhook/pr-review \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"message": "PR #42: add user auth endpoint"}'
-```
-
-The `Authorization: Bearer` header is always required.
-
-To add an extra HMAC layer (recommended for automated callers), set a per-event secret in `.env`:
+Every webhook event needs its own secret. Set one per event in `.env`; the event name is upper-cased and its dashes become underscores:
 
 ```bash
 KERNEX_WEBHOOK_SECRET_PR_REVIEW=<strong-random-secret>
 ```
 
-When set, the caller must include a valid `X-Hub-Signature-256` header (same format as GitHub webhooks).
-If the env var is not set, the HMAC check is skipped and bearer auth alone applies.
+The caller signs the request body with that secret and sends the result in `X-Hub-Signature-256` (same format as GitHub webhooks), along with the bearer token:
+
+```bash
+BODY='{"message": "PR #42: add user auth endpoint"}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KERNEX_WEBHOOK_SECRET_PR_REVIEW" | awk '{print $NF}')
+curl -s -X POST https://api.yourdomain.com/webhook/pr-review \
+  -H "Authorization: Bearer <token>" \
+  -H "X-Hub-Signature-256: sha256=$SIG" \
+  -H "Content-Type: application/json" \
+  -d "$BODY"
+```
+
+Both are always required. An event with no secret set is answered with 503, and a request without a valid signature with 401. The webhook queues the message as a job; it does not start the workflow of the same name.
 
 ---
 
@@ -278,7 +280,7 @@ depends_on = ["code-review"]
 ```
 
 Key fields: `id`, `skill`, `input`, `mode`, `depends_on` (for ordering and output chaining).
-Steps can run in parallel when they share no `depends_on` relationship.
+Steps run one at a time, in file order; `depends_on` may only name a step defined earlier.
 
 ### Pipelines (`[[phases]]`) — CLI mode
 
@@ -289,6 +291,7 @@ Used with `kx pipeline run <topology>`. Defined in `TOPOLOGY.toml` files under
 [topology]
 name = "my-eval"
 description = "..."
+version = 1
 
 [[phases]]
 name = "scout"
@@ -305,16 +308,16 @@ model_tier = "fast"
 max_turns = 10
 ```
 
-Key fields: `name`, `agent`, `phase_type`, `model_tier`, `max_turns`. Phases always run
-sequentially. Each phase maps to an agent defined in the same topology directory
-(e.g., `scout.md`, `save.md`).
+Key fields: `name` and `agent`. kx also parses `phase_type`, `model_tier` and `max_turns`; its runner acts on `phase_type = "corrective-loop"` and ignores the other two. Phases always run
+sequentially. Each phase maps to an agent defined in the topology's `agents/` directory
+(e.g., `agents/scout.md`, `agents/save.md`).
 
 | | Workflows | Pipelines |
 |---|---|---|
 | Construct | `[[steps]]` | `[[phases]]` |
 | Entry point | `POST /run` (kx serve) | `kx pipeline run <topology>` |
 | Agent type | skills | named agents (md files) |
-| Ordering | DAG via `depends_on` | sequential |
+| Ordering | sequential, in file order | sequential |
 | Output chaining | `{step-id.output}` | agent reads prior output from context |
 
 ---
@@ -432,19 +435,24 @@ USER kx
 # which breaks kx serve startup.
 ```
 
-### Save agent example (TOPOLOGY.toml)
+### Save agent example
+
+The phase goes in `TOPOLOGY.toml`:
 
 ```toml
 [[phases]]
 name = "save"
-phase_type = "save"
+agent = "save"
 model_tier = "fast"
 max_turns = 5
-system_prompt = """
+```
+
+Its prompt goes in `agents/save.md` beside that file:
+
+```markdown
 You receive scored leads as JSON. For each lead, insert a row into mission_control.leads
 using: psql "$DATABASE_URL" -c "INSERT INTO mission_control.leads ..."
 Only use columns that exist in the schema. Store additional fields in the notes JSONB column.
-"""
 ```
 
 ### mission_control.leads schema reference
