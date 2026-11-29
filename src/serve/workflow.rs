@@ -28,11 +28,23 @@ pub struct Workflow {
     pub steps: Vec<WorkflowStep>,
 }
 
-/// Load a workflow by name from `<data_dir>/workflows/<name>.toml`.
+/// Load a workflow by name for a job in the project at `data_dir`.
 pub fn load_workflow(name: &str, data_dir: &Path) -> Result<Workflow, String> {
-    let path = data_dir.join("workflows").join(format!("{name}.toml"));
-    let content =
-        std::fs::read_to_string(&path).map_err(|_| format!("workflow not found: {name}"))?;
+    load_workflow_from(name, data_dir, &crate::runtime_glue::kx_root())
+}
+
+/// Load a workflow by name.
+///
+/// The project's own `<data_dir>/workflows/<name>.toml` wins. Without one,
+/// the copy every project shares is used: `<shared>/workflows/<name>.toml`,
+/// where `shared` is kx's root directory. The container image puts its
+/// default workflows there.
+pub fn load_workflow_from(name: &str, data_dir: &Path, shared: &Path) -> Result<Workflow, String> {
+    let file = format!("{name}.toml");
+    let content = [data_dir, shared]
+        .iter()
+        .find_map(|dir| std::fs::read_to_string(dir.join("workflows").join(&file)).ok())
+        .ok_or_else(|| format!("workflow not found: {name}"))?;
     let workflow: Workflow =
         basic_toml::from_str(&content).map_err(|e| format!("invalid workflow {name}: {e}"))?;
     validate_workflow(&workflow)?;
@@ -157,7 +169,7 @@ mod tests {
     fn load_workflow_missing_file_returns_error() {
         let guard = tempfile::tempdir().unwrap();
         let dir = guard.path();
-        let result = load_workflow("nonexistent", dir);
+        let result = load_workflow_from("nonexistent", dir, dir);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("workflow not found"));
     }
@@ -183,9 +195,66 @@ input = "Verify: {review.output}"
 depends_on = ["review"]
 "#;
         std::fs::write(dir.join("workflows").join("test-flow.toml"), content).unwrap();
-        let wf = load_workflow("test-flow", dir).unwrap();
+        let none = tempfile::tempdir().unwrap();
+        let wf = load_workflow_from("test-flow", dir, none.path()).unwrap();
         assert_eq!(wf.name, "test-flow");
         assert_eq!(wf.steps.len(), 2);
         assert_eq!(wf.steps[1].depends_on, vec!["review"]);
+    }
+
+    fn write_workflow(root: &Path, description: &str) {
+        std::fs::create_dir_all(root.join("workflows")).unwrap();
+        let content = format!(
+            "name = \"flow\"\ndescription = \"{description}\"\n\n[[steps]]\nid = \"a\"\nskill = \"s\"\ninput = \"{{input}}\"\n"
+        );
+        std::fs::write(root.join("workflows").join("flow.toml"), content).unwrap();
+    }
+
+    #[test]
+    fn load_workflow_falls_back_to_the_shared_directory() {
+        let project = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        write_workflow(shared.path(), "shared copy");
+        let wf = load_workflow_from("flow", project.path(), shared.path()).unwrap();
+        assert_eq!(wf.description, "shared copy");
+    }
+
+    #[test]
+    fn load_workflow_prefers_the_project_copy() {
+        let project = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        write_workflow(shared.path(), "shared copy");
+        write_workflow(project.path(), "project copy");
+        let wf = load_workflow_from("flow", project.path(), shared.path()).unwrap();
+        assert_eq!(wf.description, "project copy");
+    }
+
+    /// The workflows the container image ships must load from the layout its
+    /// entrypoint creates, and every skill they name must be found there.
+    #[test]
+    fn shipped_workflows_load_with_their_skills_from_the_shared_layout() {
+        let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy");
+        let project = tempfile::tempdir().unwrap();
+        let mut seen = 0;
+        for entry in std::fs::read_dir(deploy.join("workflows")).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let wf = load_workflow_from(name, project.path(), &deploy).unwrap();
+            for step in &wf.steps {
+                let prompt = crate::serve::skills::build_serve_system_prompt_from(
+                    std::slice::from_ref(&step.skill),
+                    project.path(),
+                    &deploy,
+                    None,
+                );
+                assert!(
+                    prompt.contains(&format!("**{}**", step.skill)),
+                    "workflow {name}: skill {} not found",
+                    step.skill
+                );
+            }
+            seen += 1;
+        }
+        assert!(seen >= 4, "expected the shipped workflows, found {seen}");
     }
 }
