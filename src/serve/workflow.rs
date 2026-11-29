@@ -41,10 +41,17 @@ pub fn load_workflow(name: &str, data_dir: &Path) -> Result<Workflow, String> {
 /// default workflows there.
 pub fn load_workflow_from(name: &str, data_dir: &Path, shared: &Path) -> Result<Workflow, String> {
     let file = format!("{name}.toml");
-    let content = [data_dir, shared]
-        .iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join("workflows").join(&file)).ok())
-        .ok_or_else(|| format!("workflow not found: {name}"))?;
+    let own = data_dir.join("workflows").join(&file);
+    // Only a missing project file falls back. One that exists and cannot be
+    // read is an error, so the shared copy never stands in for it silently.
+    let content = match std::fs::read_to_string(&own) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::read_to_string(shared.join("workflows").join(&file))
+                .map_err(|_| format!("workflow not found: {name}"))?
+        }
+        Err(e) => return Err(format!("cannot read workflow {name}: {e}")),
+    };
     let workflow: Workflow =
         basic_toml::from_str(&content).map_err(|e| format!("invalid workflow {name}: {e}"))?;
     validate_workflow(&workflow)?;
@@ -229,11 +236,26 @@ depends_on = ["review"]
         assert_eq!(wf.description, "project copy");
     }
 
+    #[test]
+    fn load_workflow_does_not_fall_back_when_the_project_copy_is_unreadable() {
+        let project = tempfile::tempdir().unwrap();
+        let shared = tempfile::tempdir().unwrap();
+        write_workflow(shared.path(), "shared copy");
+        // A directory where the file should be: it exists and cannot be read.
+        std::fs::create_dir_all(project.path().join("workflows").join("flow.toml")).unwrap();
+        let err = load_workflow_from("flow", project.path(), shared.path()).unwrap_err();
+        assert!(err.contains("cannot read workflow flow"), "{err}");
+    }
+
     /// The workflows the container image ships must load from the layout its
     /// entrypoint creates, and every skill they name must be found there.
     #[test]
     fn shipped_workflows_load_with_their_skills_from_the_shared_layout() {
         let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy");
+        // `deploy/` is not part of the published crate.
+        if !deploy.is_dir() {
+            return;
+        }
         let project = tempfile::tempdir().unwrap();
         let mut seen = 0;
         for entry in std::fs::read_dir(deploy.join("workflows")).unwrap() {
@@ -248,7 +270,8 @@ depends_on = ["review"]
                     None,
                 );
                 assert!(
-                    prompt.contains(&format!("**{}**", step.skill)),
+                    prompt.contains(&format!("- **{}**", step.skill))
+                        && prompt.contains("[shared]"),
                     "workflow {name}: skill {} not found",
                     step.skill
                 );

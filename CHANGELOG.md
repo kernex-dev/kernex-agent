@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a job looked only in its project directory (`~/.kx/projects/<project>/`),
   so every workflow job failed with `workflow not found` and a skill named
   in a job was skipped. A job now uses its project's copy when there is
-  one and the shared copy otherwise. A shared skill has no manifest entry
-  and is listed with the lowest trust level. Volumes created by earlier
-  images work without changes.
+  one and the shared copy otherwise. A shared skill has no manifest entry,
+  so its line in the prompt is tagged `shared` in place of a trust level.
+  Volumes created by earlier images work without changes.
 
 ## [0.12.0] - 2026-11-27
 

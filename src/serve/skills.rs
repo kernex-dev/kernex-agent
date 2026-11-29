@@ -2,7 +2,6 @@ use std::path::Path;
 
 use crate::skills::manifest::{skill_file_path, SkillsManifest};
 use crate::skills::parser::parse_skill_md;
-use crate::skills::types::TrustLevel;
 
 /// Build the serve-mode system prompt for a job in the project at `data_dir`.
 pub fn build_serve_system_prompt(
@@ -24,8 +23,9 @@ pub fn build_serve_system_prompt(
 /// A skill installed in the project (`data_dir`) wins. Without one, the copy
 /// every project shares is used: `<shared>/skills/<name>/SKILL.md`, where
 /// `shared` is kx's root directory and the container image puts its default
-/// skills. A shared skill has no manifest entry, so it gets the lowest trust
-/// level; only its metadata line reaches the prompt either way.
+/// skills. A shared skill has no manifest entry, hash or trust level, so its
+/// line is tagged `shared` where an installed skill shows its trust level.
+/// Only the metadata line reaches the prompt either way.
 pub fn build_serve_system_prompt_from(
     skill_names: &[String],
     data_dir: &Path,
@@ -56,17 +56,23 @@ pub fn build_serve_system_prompt_from(
     for name in skill_names {
         // `skill_file_path` refuses a name that is not a single safe path
         // component, for the manifest's stored name and the requested one alike.
-        let located = match manifest.find(name) {
-            Some(installed) => {
-                skill_file_path(data_dir, &installed.name).map(|path| (path, installed.trust))
-            }
-            None => skill_file_path(shared, name)
-                .filter(|path| path.is_file())
-                .map(|path| (path, TrustLevel::default())),
-        };
-        let Some((path, trust)) = located else {
-            tracing::warn!(skill = %name, "requested skill not installed, skipping");
-            continue;
+        let (path, tag) = if let Some(installed) = manifest.find(name) {
+            let Some(path) = skill_file_path(data_dir, &installed.name) else {
+                tracing::warn!(
+                    skill = %name,
+                    stored_name = %installed.name,
+                    "manifest entry has invalid name (path traversal attempt?), skipping"
+                );
+                continue;
+            };
+            (path, installed.trust.to_string())
+        } else {
+            let found = skill_file_path(shared, name).filter(|path| path.is_file());
+            let Some(path) = found else {
+                tracing::warn!(skill = %name, "requested skill not installed, skipping");
+                continue;
+            };
+            (path, "shared".to_string())
         };
         let raw = match std::fs::read_to_string(&path) {
             Ok(r) => r,
@@ -105,7 +111,7 @@ pub fn build_serve_system_prompt_from(
 
         skill_lines.push(format!(
             "- **{}**{} [{}]: {}{}{}",
-            parsed.name, domain_tag, trust, parsed.description, trigger_tag, tool_tag
+            parsed.name, domain_tag, tag, parsed.description, trigger_tag, tool_tag
         ));
     }
 
@@ -182,7 +188,7 @@ mod tests {
 
         let names = vec!["shared-skill".to_string()];
         let prompt = build_serve_system_prompt_from(&names, project.path(), shared.path(), None);
-        assert!(prompt.contains("- **shared-skill** [sandboxed]: Shared test skill."));
+        assert!(prompt.contains("- **shared-skill** [shared]: Shared test skill."));
     }
 
     #[test]

@@ -19,11 +19,11 @@ pub struct RunBody {
     pub project: Option<String>,
     pub channel: Option<String>,
     pub max_tokens: Option<u32>,
-    /// Named skills to activate. Each name must match an installed skill in the project's data dir.
+    /// Named skills to activate: installed in the project, or in the shared `~/.kx/skills`.
     pub skills: Option<Vec<String>>,
     /// Execution mode: "task" (default) or "evaluate"/"review".
     pub mode: Option<String>,
-    /// Named workflow to execute from the workflows directory.
+    /// Named workflow to execute: the project's copy, or the shared `~/.kx/workflows` one.
     pub workflow: Option<String>,
 }
 
