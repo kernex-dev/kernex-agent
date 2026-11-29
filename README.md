@@ -33,7 +33,7 @@ kx is your AI coding assistant. It can:
 - **Search conversations** with full-text search
 
 **Limitations:**
-- The file tools write only inside the project directory, and read only there, in the installed skills and in directories you add with `--read-path`. Commands the agent runs are confined by the OS sandbox.
+- The file tools write only inside the project directory, and read only there, in the installed skills and in directories you add with `--read-path` or `read_paths` in `~/.kx/config.toml`. Commands the agent runs are confined by the OS sandbox.
 - An LLM provider must be available: an API key in the environment, a running Ollama, or the Claude Code or OpenCode CLI (see [Requirements](#requirements)).
 
 ## Requirements
@@ -398,9 +398,9 @@ Always use MyError instead of anyhow.
 """
 
 # Provider settings
+# The provider is not set here: use --provider or KERNEX_PROVIDER.
 [provider]
-name = "anthropic"                   # Provider the model belongs to
-model = "claude-sonnet-4-6"          # Must be a model of that provider
+model = "claude-sonnet-4-6"          # Must be a model of the provider kx runs with
 timeout_secs = 300                   # Request timeout in seconds
 ```
 
