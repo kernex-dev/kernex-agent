@@ -33,7 +33,7 @@ kx is your AI coding assistant. It can:
 - **Search conversations** with full-text search
 
 **Limitations:**
-- The file tools read and write inside the project directory only, and commands the agent runs are confined by the OS sandbox.
+- The file tools write only inside the project directory, and read only there, in the installed skills and in directories you add with `--read-path`. Commands the agent runs are confined by the OS sandbox.
 - An LLM provider must be available: an API key in the environment, a running Ollama, or the Claude Code or OpenCode CLI (see [Requirements](#requirements)).
 
 ## Requirements
@@ -333,9 +333,10 @@ curl -s -X POST http://localhost:8080/run \
 curl -s http://localhost:8080/jobs/<job_id> \
   -H "Authorization: Bearer <token>" | jq .
 
-# Webhook trigger (e.g. from GitHub Actions). The server must have
-# KERNEX_WEBHOOK_SECRET_PR_REVIEW set, and the request carries an
+# Webhook trigger (e.g. from GitHub Actions). The server and the caller
+# both need KERNEX_WEBHOOK_SECRET_PR_REVIEW, and the request carries an
 # HMAC-SHA256 of the body made with that secret.
+export KERNEX_WEBHOOK_SECRET_PR_REVIEW='<the same secret the server has>'
 BODY='{"message": "PR #42: add user auth endpoint"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KERNEX_WEBHOOK_SECRET_PR_REVIEW" | awk '{print $NF}')
 curl -s -X POST http://localhost:8080/webhook/pr-review \
@@ -398,7 +399,8 @@ Always use MyError instead of anyhow.
 
 # Provider settings
 [provider]
-model = "claude-sonnet-4-6"          # Model to use
+name = "anthropic"                   # Provider the model belongs to
+model = "claude-sonnet-4-6"          # Must be a model of that provider
 timeout_secs = 300                   # Request timeout in seconds
 ```
 

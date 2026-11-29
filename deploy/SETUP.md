@@ -205,6 +205,7 @@ KERNEX_WEBHOOK_SECRET_PR_REVIEW=<strong-random-secret>
 The caller signs the request body with that secret and sends the result in `X-Hub-Signature-256` (same format as GitHub webhooks), along with the bearer token:
 
 ```bash
+export KERNEX_WEBHOOK_SECRET_PR_REVIEW='<the same secret the server has>'
 BODY='{"message": "PR #42: add user auth endpoint"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$KERNEX_WEBHOOK_SECRET_PR_REVIEW" | awk '{print $NF}')
 curl -s -X POST https://api.yourdomain.com/webhook/pr-review \
@@ -279,7 +280,7 @@ input = "Based on: {code-review.output}"
 depends_on = ["code-review"]
 ```
 
-Key fields: `id`, `skill`, `input`, `mode`, `depends_on` (for ordering and output chaining).
+Key fields: `id`, `skill`, `input`, `mode`, `depends_on` (checked only: it must name earlier steps and does not change the order).
 Steps run one at a time, in file order; `depends_on` may only name a step defined earlier.
 
 ### Pipelines (`[[phases]]`) — CLI mode
