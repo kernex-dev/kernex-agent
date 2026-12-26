@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`kx audit` and `kx docs` read the project's instructions**: its
+  `CLAUDE.md` files and the `system_prompt` of `.kx.toml`, as `kx dev` does.
+- **`kx doctor` checks the Ollama model.** It said the provider was fine
+  when the selected model was not downloaded.
+
+### Removed
+
+- The `api_request` tool of the `api-tester` skill and the `db_query` tool
+  of `backend-architect`. The runtime refused to load them, and every command
+  after `kx init` printed warnings about it.
+
+### Fixed
+
+- **`kx audit` and `kx docs` exit with 1 when they fail.** They printed the
+  error and exited with 0, so a CI job passed.
+- **`--project` applies to `kx audit`, `kx docs` and `kx pipeline`.** They
+  used the directory name.
+- **The model is told the working directory** and to use relative paths. It
+  guessed absolute ones, which the sandbox refuses.
+- `/help` describes `/history` as it works and links to the example
+  `.kx.toml`. `kx init` says it installs the builtin skills, not that it
+  fetches them.
+
 ## [0.12.1] - 2026-12-26
 
 ### Changed
