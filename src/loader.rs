@@ -37,12 +37,17 @@ impl SystemPromptLoader {
     /// Files are concatenated in order: global, project, local.
     /// Missing files are silently skipped.
     /// `@import` directives in each file are resolved relative to that file.
+    ///
+    /// The project and local files come with a cloned repository, which can
+    /// carry them as links to a private file of the user. One that resolves
+    /// outside the project is left out.
     pub fn load(&self) -> String {
         let candidates: &[&PathBuf] = &[&self.global_path, &self.project_path, &self.local_path];
 
         let parts: Vec<String> = candidates
             .iter()
             .filter(|p| p.exists())
+            .filter(|p| self.may_read(p))
             .filter_map(|p| {
                 let content = std::fs::read_to_string(p).ok()?;
                 let base_dir = p.parent().unwrap_or_else(|| Path::new("."));
@@ -51,6 +56,25 @@ impl SystemPromptLoader {
             .collect();
 
         parts.join("\n\n")
+    }
+
+    fn may_read(&self, file: &Path) -> bool {
+        // The user's own file, which may be a link into their dotfiles.
+        if file == self.global_path {
+            return true;
+        }
+        let root = self.project_path.parent().map(Path::canonicalize);
+        let (Some(Ok(root)), Ok(target)) = (root, file.canonicalize()) else {
+            return false;
+        };
+        let inside = target.starts_with(&root);
+        if !inside {
+            tracing::warn!(
+                "ignoring {}: it links to a file outside the project",
+                file.display()
+            );
+        }
+        inside
     }
 }
 
@@ -208,6 +232,33 @@ mod tests {
             local_path: tmp.join("missing_l.md"),
         };
         assert_eq!(loader.load(), "only project");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_file_that_links_outside_is_not_read() {
+        use std::os::unix::fs::symlink;
+        let (home, _h) = tmp_dir("home");
+        let (cwd, _c) = tmp_dir("cwd");
+        fs::create_dir(cwd.join(".kx")).unwrap();
+        fs::write(home.join("credentials"), "secret").unwrap();
+        fs::write(home.join("dotfile.md"), "mine").unwrap();
+        symlink(home.join("dotfile.md"), home.join("global.md")).unwrap();
+        symlink(home.join("credentials"), cwd.join("CLAUDE.md")).unwrap();
+        symlink(home.join("credentials"), cwd.join(".kx/CLAUDE.md")).unwrap();
+        let loader = SystemPromptLoader {
+            global_path: home.join("global.md"),
+            project_path: cwd.join("CLAUDE.md"),
+            local_path: cwd.join(".kx/CLAUDE.md"),
+        };
+        // The user's own file may be a link.
+        assert_eq!(loader.load(), "mine");
+
+        // The common link to AGENTS.md next to it still works.
+        fs::remove_file(cwd.join("CLAUDE.md")).unwrap();
+        fs::write(cwd.join("AGENTS.md"), "rules").unwrap();
+        symlink("AGENTS.md", cwd.join("CLAUDE.md")).unwrap();
+        assert_eq!(loader.load(), "mine\n\nrules");
     }
 
     #[test]
