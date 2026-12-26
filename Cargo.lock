@@ -621,7 +621,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -710,7 +710,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1379,9 +1379,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-adapter-core"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19754a67f1f504082a2c2bec92030510b981ba0049d9625618ab486cd384c729"
+checksum = "390fccac85be8cc812ebe46271d5aa0de1b30d78322ec6dfec0e5132b252e433"
 dependencies = [
  "async-trait",
  "serde",
@@ -1438,9 +1438,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-core"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35019a5792fa4e03c66314569737b16ca7853449a3fbff4b2c7aa49af9644b8a"
+checksum = "e362a2bd568bd17d9e728cad744e77bcb1e0cfe08b6fb813bf7f4a61e543f79f"
 dependencies = [
  "async-trait",
  "basic-toml",
@@ -1455,9 +1455,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-memory"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "656456ec8dd4a86da1fb8dcb91aec0c5fabd92d632445cf37aba71e06824fa41"
+checksum = "e4df0ea98e219fb5e1f644bb49d4f2c18e03a0cc09d7cd882d0e5e537a35bf8b"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1473,9 +1473,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-pipelines"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4f41f06e988487aa12f589550626bf2a8eadbb0c4b0ae42ae26a6841a5f3469"
+checksum = "fe0ec335d8cdd160d0a2afe144e3fb93b14e6cbe904104955792602f29c1f5e3"
 dependencies = [
  "basic-toml",
  "kernex-core",
@@ -1485,9 +1485,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-providers"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b47110c4a4cacce56011c796420af04a3e8988acca7cce46d2429f197e8c9b8d"
+checksum = "2bfbed40ccbfd9f5960713e9208b7f63363e7ed665700ffdb447ebd66c2adf32"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1510,9 +1510,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-runtime"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44192fd00a0acdc4a9bd23889c2dc63f558b0d192eccbfa1a71daf91a7b03954"
+checksum = "dc45b75c29c55ca595571efc638cbd730349c79108de94d735e3a166a8d44246"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1529,9 +1529,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-sandbox"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5e3b939f1fbab54ba9019ac22de0c9a349c39025afb02d7341f6f5b95815e07"
+checksum = "817aad8ae90f9f1ce11c733dbddd57bfb12eaa178ec44c7b4233275c9279487f"
 dependencies = [
  "anyhow",
  "landlock",
@@ -1542,9 +1542,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-skills"
-version = "0.14.0"
+version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29584442b9714ad3b0a0f13a75bde1194ca74969e89361c7484c953d6e1f638b"
+checksum = "b1528f33461b05880a66286e0bb8d38f84451d745b6580082f2374b3e033d501"
 dependencies = [
  "basic-toml",
  "kernex-core",
@@ -1758,7 +1758,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2058,7 +2058,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2368,7 +2368,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2999,7 +2999,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

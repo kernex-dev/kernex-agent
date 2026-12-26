@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **kx runs on the kernex 0.14.3 crates.** The binaries and the container
+  image of 0.12.0 were built with 0.14.0.
+
 ### Fixed
 
+- **Credentials in a base URL stay out of errors and logs.** With a
+  `--base-url` that holds a user, password, query string or fragment, a
+  failed request could print them. Messages now show scheme, host, port
+  and path only. The fix is in kernex 0.14.1.
 - **`kx serve` finds the skills and workflows the container image ships.**
   The image puts its defaults in `~/.kx/skills` and `~/.kx/workflows`, but
   a job looked only in its project directory (`~/.kx/projects/<project>/`),
