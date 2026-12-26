@@ -99,6 +99,9 @@ pub fn report_flags(flags: &ProviderFlags) -> ProviderFlags {
 pub struct ProviderFlags {
     pub name: String,
     pub model: Option<String>,
+    /// The model for this provider in `~/.kx/config.toml`, or the installed
+    /// one kx picked for Ollama. The project's `.kx.toml` comes before it.
+    pub saved_model: Option<String>,
     pub api_key: Option<String>,
     pub base_url: Option<String>,
     /// `--openai-api`; `None` lets the provider follow the base URL.
@@ -218,14 +221,15 @@ pub fn build_provider_with_tools(
     // agent CLI arm below must catch `Claude-Code` as well.
     let provider_name = flags.name.trim().to_ascii_lowercase();
     if provider_name.is_empty() {
-        anyhow::bail!("no provider is configured; pass --provider <name>");
+        anyhow::bail!("no AI provider is set up yet; run `kx setup` to choose one");
     }
     warn_ignored_project_provider_fields(config);
 
     let model = flags
         .model
         .clone()
-        .or_else(|| config.provider.as_ref().and_then(|pc| pc.model.clone()));
+        .or_else(|| config.provider.as_ref().and_then(|pc| pc.model.clone()))
+        .or_else(|| flags.saved_model.clone());
 
     // API keys come from `--api-key` or per-provider env vars only. We
     // intentionally do not honor an `api_key` field in `.kx.toml` so secrets
@@ -493,7 +497,7 @@ fn provider_spec(name: &str) -> Option<&'static ProviderSpec> {
 /// runtime's own table, so the label always names what the factory will
 /// send. CLI-backed providers (`claude-code`, `opencode`) choose their own
 /// model and have no entry; the label repeats the provider name for them.
-fn default_model(provider: &str) -> &'static str {
+pub fn default_model(provider: &str) -> &'static str {
     ProviderFactory::default_model(provider).unwrap_or_else(|| {
         provider_spec(provider)
             .map(|p| p.name)
@@ -558,6 +562,7 @@ mod tests {
         ProviderFlags {
             name: name.to_string(),
             model: None,
+            saved_model: None,
             api_key: None,
             base_url: None,
             openai_api: None,

@@ -32,7 +32,7 @@ pub async fn check_provider(provider: &dyn Provider, flags: &ProviderFlags) -> a
         } else {
             format!("Provider '{}' is not available.", provider.name())
         };
-        return Err(anyhow::anyhow!(msg));
+        anyhow::bail!("{msg}\nTo use another provider, run `kx setup`.");
     }
     Ok(())
 }
@@ -143,7 +143,8 @@ pub fn login_instructions(data_dir: &Path) -> String {
         "kx runs the Claude CLI with its own login, not the one in ~/.claude. Either:\n  \
          - export {CLAUDE_OAUTH_TOKEN_ENV} (create one with `claude setup-token`),\n  \
          - export ANTHROPIC_API_KEY, or\n  \
-         - log in once for this project: CLAUDE_CONFIG_DIR={} claude",
+         - log in once for this project: CLAUDE_CONFIG_DIR={} claude\n\
+         To use another provider, run `kx setup`.",
         claude_login_dir(data_dir).display()
     )
 }
@@ -162,6 +163,17 @@ pub fn explain_error(provider: &str, data_dir: &Path, error: &dyn std::fmt::Disp
         Some(hint) => format!("{error}\n{hint}"),
         None => error,
     }
+}
+
+/// Whether the claude-code provider has a login to run with: one in the
+/// environment, or one made for the project whose data is in `data_dir`.
+/// The CLI names the account in its config file after a login.
+pub fn has_claude_login(data_dir: &Path) -> bool {
+    let set = |var: &str| std::env::var(var).is_ok_and(|v| !v.is_empty());
+    set(CLAUDE_OAUTH_TOKEN_ENV)
+        || set("ANTHROPIC_API_KEY")
+        || std::fs::read_to_string(claude_login_dir(data_dir).join(".claude.json"))
+            .is_ok_and(|text| text.contains("\"oauthAccount\""))
 }
 
 /// One line for `kx doctor`: which claude-code login kx will use.

@@ -124,11 +124,7 @@ fn a_running_ollama_is_used_and_named() {
 fn nothing_configured_stops_with_the_ways_to_configure_one() {
     let run = run_kx(&[("OLLAMA_HOST", "127.0.0.1:9")]);
     assert!(!run.ok);
-    assert!(
-        run.stderr.contains("no provider is configured"),
-        "{}",
-        run.stderr
-    );
+    assert!(run.stderr.contains("Run `kx setup`"), "{}", run.stderr);
     assert!(run.stderr.contains("ANTHROPIC_API_KEY"), "{}", run.stderr);
 }
 

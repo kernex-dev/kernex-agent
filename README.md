@@ -34,11 +34,13 @@ kx is your AI coding assistant. It can:
 
 **Limitations:**
 - The file tools write only inside the project directory, and read only there, in the installed skills and in directories you add with `--read-path` or `read_paths` in `~/.kx/config.toml`. Commands the agent runs are confined by the OS sandbox.
-- An LLM provider must be available: an API key in the environment, a running Ollama, or the Claude Code or OpenCode CLI (see [Requirements](#requirements)).
+- An LLM provider must be available: an API key in the environment, a running Ollama, or the Claude Code or OpenCode CLI. `kx setup` helps you choose one (see [Requirements](#requirements)).
 
 ## Requirements
 
-kx needs at least one LLM provider configured, and has no default. Without `--provider` (or `KERNEX_PROVIDER`) it uses the first one it finds: an API key in the environment (`anthropic`, `openai`, `gemini`, `openrouter`, `groq`, `mistral`, `deepseek`, `fireworks`, `xai`, in that order), an Ollama server that answers at `OLLAMA_HOST` (default `127.0.0.1:11434`), then the `claude` or `opencode` CLI on `PATH`. It prints which one it picked and why. Commands that call no model (`kx skills`, `kx mem`, `kx cron`, `kx init`, `kx install`, `kx mcp`, `kx pipeline list`) do not look. `kx serve` needs one at startup; a job can still name another. A named `ollama` reads `OLLAMA_HOST` too.
+kx needs an AI model to work with. Run `kx setup` to choose one: a model on your own computer with Ollama, an API key, or the Claude Code CLI. It explains what is missing, offers to download a first Ollama model, and saves the choice in `~/.kx/config.toml`. It never stores a key: it shows the line that puts the key in your shell's environment. If you skip it, the first `kx` you run in a terminal starts it when nothing usable is found.
+
+The provider is the one in `--provider` (or `KERNEX_PROVIDER`), then the saved one. Without either, kx uses the first one it finds: an API key in the environment (`anthropic`, `openai`, `gemini`, `openrouter`, `groq`, `mistral`, `deepseek`, `fireworks`, `xai`, in that order), an Ollama server that answers at `OLLAMA_HOST` (default `127.0.0.1:11434`), then the `claude` or `opencode` CLI on `PATH`. It prints which one it picked and why. Commands that call no model (`kx skills`, `kx mem`, `kx cron`, `kx init`, `kx install`, `kx mcp`, `kx pipeline list`) do not look. `kx serve` needs one at startup; a job can still name another. A named or saved `ollama` reads `OLLAMA_HOST` too. If no model is named and Ollama does not have the default one, kx uses an installed model that can call tools and says which.
 
 | Dependency | Minimum Version | When required |
 |---|---|---|
@@ -200,6 +202,14 @@ kx "what does this function do?"
 
 ## Quick Start
 
+```bash
+# Once: choose the AI model kx uses
+kx setup
+
+# In a project: start a session and ask in your own words
+kx
+```
+
 ### One-shot mode
 
 ```bash
@@ -353,6 +363,7 @@ curl -s -X POST http://localhost:8080/webhook/pr-review \
 | `kx dev` | Interactive session (the default when no subcommand is given) |
 | `kx audit` | Repository health audit: dependencies, tests, docs, structure. Reads and searches files only |
 | `kx docs` | Documentation audit: finds outdated docs. Reads and searches files only |
+| `kx setup` | Helps you choose the AI model kx uses, and saves the choice |
 | `kx init` | Sets up kx for the current project and installs the builtin skills |
 | `kx doctor` | Checks provider availability, environment variables and the data directory |
 | `kx pipeline run <name>` / `list` | Runs or lists multi-agent pipelines |
@@ -398,7 +409,7 @@ Always use MyError instead of anyhow.
 """
 
 # Provider settings
-# The provider is not set here: use --provider or KERNEX_PROVIDER.
+# The provider is not set here: use kx setup, --provider or KERNEX_PROVIDER.
 [provider]
 model = "claude-sonnet-4-6"          # Must be a model of the provider kx runs with
 timeout_secs = 300                   # Request timeout in seconds
@@ -592,7 +603,7 @@ Where `{project-name}` is derived from the directory name. Each project maintain
 - Input history (readline; not read or written under `--no-memory`)
 - The Claude CLI's login and settings for this project (`cli/claude`)
 
-User-wide settings live in `~/.kx/config.toml` (see [Tool access](#tool-access)).
+User-wide settings live in `~/.kx/config.toml`: `provider` and `model`, which `kx setup` writes, and the keys under [Tool access](#tool-access). The saved `model` applies when the saved provider is the one in use; `--model` and `provider.model` in a project's `.kx.toml` come before it.
 
 kx keeps its data in `~/.kx`. It does not read `KERNEX_DATA_DIR`, which other programs built on the kernex crates use; to keep kx's data somewhere else, run it with a different `HOME`.
 
@@ -619,7 +630,7 @@ kx runs on any of these backends from the `kernex-providers` crate:
 
 **AWS Bedrock** is available as an optional compile-time feature. Build with `--features bedrock` to enable `--provider bedrock`. Requires standard AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). Bedrock is not included in the 12 built-in providers above.
 
-Without `--provider` or `KERNEX_PROVIDER`, kx picks one as described under [Requirements](#requirements). Override the model with `--model <name>`.
+Without `--provider`, `KERNEX_PROVIDER` or a provider saved by `kx setup`, kx picks one as described under [Requirements](#requirements). Override the model with `--model <name>`.
 
 The `openai` provider's default model is `gpt-6.2-sol`. On `api.openai.com` and its regional hosts it uses OpenAI's Responses API, and with any other `--base-url` it uses Chat Completions, where `gpt-6.2-sol` cannot call tools: there, pass a model such as `--model gpt-6-luna`, or `--openai-api responses` (`KERNEX_OPENAI_API=responses`) if the server implements the Responses API. `--openai-api chat` keeps OpenAI itself on Chat Completions, where only a model such as `gpt-6-luna` calls tools, so pass `--model` with it. `kx serve` jobs ignore the setting and follow the host, and `kx serve` warns when it is set.
 
@@ -694,7 +705,7 @@ A session that reads untrusted content (a web page, a file from someone else) ca
 
 Skills installed via `kx skills add` are pinned by SHA-256 in `~/.kx/projects/<name>/skills.toml`. A skill may declare an MCP server or a toolbox only when installed with `--trust trusted`, and kx refuses to start while a skill that declares one is untrusted, unlisted, or changed since install. The runtime starts a skill's MCP server only when the skill lists the server's command in `permissions.commands`, and gives it the network only when the skill declares `permissions.network`; a server started with `npx -y` needs both.
 
-A project's `.kx.toml` cannot choose the provider or its endpoint: `provider.name` and `provider.base_url` in that file are ignored with a warning. Set them with `--provider` / `KERNEX_PROVIDER` and `--base-url` / `KERNEX_BASE_URL`.
+A project's `.kx.toml` cannot choose the provider or its endpoint: `provider.name` and `provider.base_url` in that file are ignored with a warning. Set them with `kx setup` or `--provider` / `KERNEX_PROVIDER`, and `--base-url` / `KERNEX_BASE_URL`.
 
 If you find a vulnerability, please open a private security advisory at [github.com/kernex-dev/kernex-agent/security/advisories/new](https://github.com/kernex-dev/kernex-agent/security/advisories/new) rather than a public issue. We rotate token-bound auth and ship sandbox fixes as patch releases.
 
