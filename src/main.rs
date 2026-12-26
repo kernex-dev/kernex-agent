@@ -219,6 +219,29 @@ async fn cmd_skills(action: SkillsAction) -> anyhow::Result<()> {
     }
 }
 
+/// The dev prompt plus the project's own instructions: its CLAUDE.md files
+/// and the `system_prompt` of `.kx.toml`.
+fn project_system_prompt(
+    stack: stack::Stack,
+    project_name: &str,
+    cwd: &std::path::Path,
+    config: &config::ProjectConfig,
+) -> String {
+    let mut prompt = prompts::dev_system_prompt(stack, project_name, cwd);
+
+    let claude_md = loader::SystemPromptLoader::new(cwd).load();
+    if !claude_md.is_empty() {
+        prompt.push_str("\n\n");
+        prompt.push_str(&claude_md);
+    }
+
+    if let Some(extra) = &config.system_prompt {
+        prompt.push_str("\n\n## Project-specific instructions\n");
+        prompt.push_str(extra);
+    }
+    prompt
+}
+
 async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
@@ -230,18 +253,8 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
 
     let data_dir = data_dir_for(&project_name);
 
-    let mut system_prompt = prompts::dev_system_prompt(detected_stack, &project_name);
-
-    let claude_md = loader::SystemPromptLoader::new(&cwd).load();
-    if !claude_md.is_empty() {
-        system_prompt.push_str("\n\n");
-        system_prompt.push_str(&claude_md);
-    }
-
-    if let Some(extra) = &project_config.system_prompt {
-        system_prompt.push_str("\n\n## Project-specific instructions\n");
-        system_prompt.push_str(extra);
-    }
+    let mut system_prompt =
+        project_system_prompt(detected_stack, &project_name, &cwd, &project_config);
 
     let skills_manifest = skills::manifest::SkillsManifest::load(&data_dir);
     let loaded_skills = skills::prompt::load_skills(&data_dir, skills_manifest.list());
@@ -642,7 +655,10 @@ async fn cmd_doctor(flags: &ProviderFlags) -> anyhow::Result<()> {
 async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
-    let project_name = stack::project_name(&cwd);
+    let project_name = flags
+        .project
+        .clone()
+        .unwrap_or_else(|| stack::project_name(&cwd));
     let data_dir = data_dir_for(&project_name);
 
     match action {
@@ -827,13 +843,16 @@ async fn run_oneshot_command(
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
     let detected_stack = project_config.resolve_stack(stack::detect(&cwd));
-    let project_name = stack::project_name(&cwd);
+    let project_name = flags
+        .project
+        .clone()
+        .unwrap_or_else(|| stack::project_name(&cwd));
     let data_dir = data_dir_for(&project_name);
 
     let (provider, _model_label) = build_provider(flags, &project_config, &data_dir)?;
     provider_check::check_provider(provider.as_ref(), flags).await?;
 
-    let system_prompt = prompts::dev_system_prompt(detected_stack, &project_name);
+    let system_prompt = project_system_prompt(detected_stack, &project_name, &cwd, &project_config);
 
     // The runtime starts whatever commands installed skills declare.
     skills::guard::check_installed(&data_dir).map_err(|e| anyhow::anyhow!(e))?;
@@ -866,19 +885,16 @@ async fn run_oneshot_command(
         .await;
     spinner.finish_and_clear();
 
-    match result {
-        Ok(response) => {
-            println!("{}\n", response.text);
-        }
-        Err(e) => {
-            let text = provider_check::explain_error(provider.name(), &data_dir, &e);
-            eprintln!("{} {channel} failed: {text}", "error:".red().bold());
-        }
-    }
-
     if needs.store {
         commands::close_conversation(&runtime).await;
     }
+
+    // An error here sets the exit code, so a script or a CI job sees it.
+    let response = result.map_err(|e| {
+        let text = provider_check::explain_error(provider.name(), &data_dir, &e);
+        anyhow::anyhow!("{channel} failed: {text}")
+    })?;
+    println!("{}\n", response.text);
     Ok(())
 }
 
