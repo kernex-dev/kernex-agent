@@ -474,7 +474,7 @@ fn print_help() {
   {}
 
   /search <query>    Full-text search across all past conversations
-  /history           Show last 20 messages in current conversation
+  /history           List the last 20 closed conversations
   /memory            Show memory stats (conversations, messages, facts, DB size)
   /facts             List stored facts (things kx learned about your project)
   /facts delete <k>  Delete a specific fact by its key
@@ -505,7 +505,7 @@ fn print_help() {
   {}
 
   Create .kx.toml in your project root to customize behavior.
-  See: examples/.kx.toml.example
+  See: https://github.com/kernex-dev/kernex-agent/blob/main/examples/.kx.toml.example
 "#,
         "Commands".bold(),
         "Memory & Search".bold(),

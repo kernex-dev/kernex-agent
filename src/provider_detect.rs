@@ -450,6 +450,30 @@ fn ollama_answers(url: &str) -> bool {
     agent.get(&format!("{url}/api/tags")).call().is_ok()
 }
 
+/// The models an Ollama server at `url` has, or `None` when it does not
+/// answer as expected.
+pub fn ollama_models(url: &str) -> Option<Vec<String>> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_millis(300))
+        .timeout(Duration::from_secs(2))
+        .build();
+    let url = format!("{}/api/tags", url.trim_end_matches('/'));
+    let body = agent.get(&url).call().ok()?.into_string().ok()?;
+    model_names(&body)
+}
+
+/// The model names in the body of an Ollama `/api/tags` answer.
+fn model_names(body: &str) -> Option<Vec<String>> {
+    let body: serde_json::Value = serde_json::from_str(body).ok()?;
+    let models = body.get("models")?.as_array()?;
+    Some(
+        models
+            .iter()
+            .filter_map(|m| m.get("name")?.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
 /// Whether `program` is an executable file in a `PATH` directory.
 fn on_path(program: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
@@ -474,6 +498,17 @@ fn is_executable(p: &Path) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn model_names_reads_an_ollama_tags_answer() {
+        let body = r#"{"models":[{"name":"llama3.2:latest"},{"name":"qwen3-coder:30b"}]}"#;
+        assert_eq!(
+            model_names(body).unwrap(),
+            ["llama3.2:latest", "qwen3-coder:30b"]
+        );
+        assert_eq!(model_names(r#"{"models":[]}"#), Some(vec![]));
+        assert_eq!(model_names("<html>"), None);
+    }
 
     fn run(
         named: Option<&str>,

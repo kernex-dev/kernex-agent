@@ -37,6 +37,32 @@ pub async fn check_provider(provider: &dyn Provider, flags: &ProviderFlags) -> a
     Ok(())
 }
 
+/// What is wrong when the Ollama server answers and does not have the
+/// selected model. `label` is `ollama/<model>`, as the provider is shown.
+pub fn missing_ollama_model(label: &str, flags: &ProviderFlags) -> Option<String> {
+    let model = label.strip_prefix("ollama/")?;
+    let installed = crate::provider_detect::ollama_models(flags.base_url.as_deref()?)?;
+    missing_model_message(model, &installed)
+}
+
+fn missing_model_message(model: &str, installed: &[String]) -> Option<String> {
+    // Ollama reads a name without a tag as `:latest`.
+    let full = if model.contains(':') {
+        model.to_string()
+    } else {
+        format!("{model}:latest")
+    };
+    if installed.iter().any(|m| m.eq_ignore_ascii_case(&full)) {
+        return None;
+    }
+    let choice = installed.first().map_or_else(String::new, |first| {
+        format!(", or use an installed one, such as `-m {first}`")
+    });
+    Some(format!(
+        "Ollama does not have the model {model}. Download it with `ollama pull {model}`{choice}"
+    ))
+}
+
 /// Why a provider that needs a key is unavailable. Where its availability
 /// check calls the API (listing models with the key), a key that is set and
 /// still fails was refused, or the API could not be reached. A key is set by the
@@ -167,6 +193,19 @@ mod tests {
         assert!(hint.contains("CLAUDE_CONFIG_DIR=/home/someone/.kx/projects/demo/cli/claude"));
 
         assert!(login_hint("claude-code", data_dir, "Not logged in").is_some());
+    }
+
+    #[test]
+    fn a_model_ollama_lacks_is_named_with_the_way_to_get_it() {
+        let installed = ["llama3.2:latest".to_string(), "qwen3-coder:30b".to_string()];
+        assert_eq!(missing_model_message("llama3.2", &installed), None);
+        assert_eq!(missing_model_message("qwen3-coder:30b", &installed), None);
+
+        let text = missing_model_message("qwen3-coder", &installed).unwrap();
+        assert!(text.contains("`ollama pull qwen3-coder`"), "{text}");
+        assert!(text.contains("`-m llama3.2:latest`"), "{text}");
+        let text = missing_model_message("llama3.2", &[]).unwrap();
+        assert!(!text.contains("-m"), "{text}");
     }
 
     #[test]

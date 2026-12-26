@@ -556,7 +556,7 @@ async fn cmd_init() -> anyhow::Result<()> {
 
     println!(
         "  {} builtin skills from kernex-dev...",
-        "Fetching".dimmed()
+        "Installing".dimmed()
     );
     let installed = builtins::install_builtin_skills(&data_dir)?;
 
@@ -637,6 +637,9 @@ async fn cmd_doctor(flags: &ProviderFlags) -> anyhow::Result<()> {
             match provider_check::check_provider(provider.as_ref(), flags).await {
                 Ok(()) => {
                     println!("  {} provider is reachable", "OK".green().bold());
+                    if let Some(problem) = provider_check::missing_ollama_model(&label, flags) {
+                        println!("  {} {problem}", "FAIL".red().bold());
+                    }
                 }
                 Err(e) => {
                     println!("  {} {e}", "FAIL".red().bold());
