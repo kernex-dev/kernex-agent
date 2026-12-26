@@ -132,7 +132,9 @@ in it either.
 `provider.name` and `provider.base_url` in a project's `.kx.toml` are
 ignored with a warning. A repository you cloned cannot decide which
 provider kx talks to or where your API key is sent; only `--provider`,
-`--base-url` and their environment variables can.
+`--base-url`, their environment variables and `provider` in your own
+`~/.kx/config.toml` can. `kx setup` writes that key and never writes an API
+key to any file.
 
 Nor can it widen what the tools reach. `web_fetch` and `read_paths` come
 only from `~/.kx/config.toml` and the command line. A project's `.kx.toml`

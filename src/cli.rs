@@ -101,6 +101,8 @@ pub enum Command {
     Audit,
     /// Documentation audit (detect outdated docs, archive)
     Docs,
+    /// Choose the AI model kx uses, step by step (start here)
+    Setup,
     /// Initialize kx for current project (installs builtin skills)
     Init,
     /// Diagnose the local install: provider availability, env vars, data dir

@@ -92,6 +92,10 @@ pub enum WebFetchSetting {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserConfig {
+    /// The provider to use when none is named, as `kx setup` saves it.
+    pub provider: Option<String>,
+    /// The model for `provider`.
+    pub model: Option<String>,
     pub web_fetch: Option<WebFetchSetting>,
     #[serde(default)]
     pub read_paths: Vec<PathBuf>,
@@ -586,7 +590,7 @@ mod tests {
 
     #[test]
     fn user_config_rejects_unknown_keys_and_reads_missing_as_default() {
-        assert!(basic_toml::from_str::<UserConfig>("provider = \"x\"\n").is_err());
+        assert!(basic_toml::from_str::<UserConfig>("api_key = \"x\"\n").is_err());
         let dir = tempfile::tempdir().unwrap();
         let config = UserConfig::load_from(&dir.path().join("config.toml")).unwrap();
         assert!(config.web_fetch.is_none());

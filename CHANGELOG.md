@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`kx setup` helps you choose an AI model and remembers it.** It offers
+  Ollama, an API key or the Claude Code CLI, shows which are ready, explains
+  what is missing and can download a first Ollama model. The choice is saved
+  as `provider` and `model` in `~/.kx/config.toml`; an API key never is. `kx`
+  starts it by itself in a terminal when nothing usable is configured, then
+  goes on with what you asked.
 - `kx skills trust <name> <level>` changes the trust level of an installed
   skill, or sets it for one you wrote or copied in yourself.
 - **kx asks before it uses a project's own instructions.** `CLAUDE.md`,
@@ -39,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With Ollama running and the default model not installed, kx uses an
+  installed model that can call tools. It used to stop with an error.
+- The welcome for a first session in a project is shown. It never was.
+- `kx init` and `kx doctor` name the next step when no provider is set up.
 - `kx skills add` shows the permissions of the trust level you chose.
 - In a workflow, `{step.output}` inside the job's message or a step's output
   stays as text. It was replaced with that step's output.

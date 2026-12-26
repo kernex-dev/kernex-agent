@@ -116,6 +116,7 @@ async fn run() -> anyhow::Result<()> {
         Some(Command::Dev { message }) => cmd_dev(message, &provider_flags).await,
         Some(Command::Audit) => cmd_audit(&provider_flags).await,
         Some(Command::Docs) => cmd_docs(&provider_flags).await,
+        Some(Command::Setup) => cmd_setup(&provider_flags).await,
         Some(Command::Init) => cmd_init().await,
         Some(Command::Doctor) => cmd_doctor(&provider_flags).await,
         Some(Command::Pipeline { action }) => cmd_pipeline(action, &provider_flags).await,
@@ -295,6 +296,8 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
     let skills_section = skills::prompt::build_skills_prompt(&loaded_skills, mode);
     system_prompt.push_str(&skills_section);
 
+    // Before the runtime creates the database.
+    let is_first_run = !data_dir.join("memory.db").exists();
     let (raw_provider, model_label) = build_provider(flags, &project_config, &data_dir)?;
     let provider: Arc<dyn Provider> = Arc::from(raw_provider);
     let changes = changes_setting(flags)?.unwrap_or(Changes::Ask);
@@ -354,9 +357,8 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
 
     let scheduler_handle = scheduler::spawn_for_session(&runtime, &provider, &needs, 60);
 
-    let is_first_run = !data_dir.exists();
     if is_first_run {
-        show_first_run_welcome(&detected_stack.to_string());
+        show_first_run_welcome(changes == Changes::Ask && !cli_tools::is_agent_cli(&flags.name));
     }
 
     println!(
@@ -578,21 +580,67 @@ async fn graceful_shutdown(runtime: &Runtime, needs: &ContextNeeds) {
     println!("{}", "Bye.".dimmed());
 }
 
-fn show_first_run_welcome(stack: &str) {
+/// Shown the first time kx runs in a project. `asks` is whether kx asks
+/// before a change in this session.
+fn show_first_run_welcome(asks: bool) {
     println!();
     println!("{}", "Welcome to kx!".green().bold());
-    println!("Your AI-powered coding assistant.\n");
+    println!("Ask in your own words. kx reads the files of this project to answer.");
+    if asks {
+        println!("It shows you every edit and command first, and waits for your yes.");
+    }
+    println!("\nTry one of these:");
+    for example in [
+        "Explain what this project does",
+        "Find a bug in the code I changed last",
+        "Add a test for the main function",
+    ] {
+        println!("  {}", example.cyan());
+    }
+    println!();
+}
 
-    println!("Detected: {} project", stack);
-    println!();
-    println!("I can help you:");
-    println!("  {} Answer questions about your code", "•".dimmed());
-    println!("  {} Explain errors and suggest fixes", "•".dimmed());
-    println!("  {} Review and refactor code", "•".dimmed());
-    println!("  {} Remember context across sessions", "•".dimmed());
-    println!();
-    println!("Type {} for all commands.", "/help".cyan());
-    println!();
+/// Whether kx has a provider without being told one on the command line.
+fn has_provider() -> anyhow::Result<bool> {
+    let named = std::env::var("KERNEX_PROVIDER")
+        .ok()
+        .or(UserConfig::load()?.provider);
+    Ok(kernex_agent::provider_detect::choose(named.as_deref()).is_ok())
+}
+
+async fn cmd_setup(flags: &ProviderFlags) -> anyhow::Result<()> {
+    if !project_trust::has_terminal() {
+        anyhow::bail!(
+            "`kx setup` asks questions and needs a terminal. Without one, set `provider` and \
+             `model` in {}, or pass --provider and -m.",
+            UserConfig::path().display()
+        );
+    }
+    let cwd = std::env::current_dir()?;
+    let project = flags
+        .project
+        .clone()
+        .unwrap_or_else(|| stack::project_name(&cwd));
+    let data_dir = data_dir_for(&project);
+    let picked = tokio::task::block_in_place(|| kernex_agent::setup::run(&data_dir))?;
+    let Some(picked) = picked.filter(|p| p.ready) else {
+        return Ok(());
+    };
+    let flags = ProviderFlags {
+        name: picked.provider,
+        saved_model: picked.model,
+        base_url: None,
+        ..flags.clone()
+    };
+    let flags = kernex_agent::provider_detect::with_ollama_host(flags);
+    let (provider, _) = build_provider(&flags, &config::ProjectConfig::default(), &data_dir)?;
+    provider_check::check_provider(provider.as_ref(), &flags).await?;
+    println!(
+        "\nReady. Go to a project and run {}, or ask one question:\n\n    {}\n",
+        "kx".cyan(),
+        "kx \"Explain what this project does\"".cyan()
+    );
+    Ok(())
 }
 
 async fn cmd_init() -> anyhow::Result<()> {
@@ -615,7 +663,12 @@ async fn cmd_init() -> anyhow::Result<()> {
         "  {} {installed} builtin skills installed",
         "Skills:".dimmed()
     );
-    println!("\n  Run {} to start coding.\n", "kx dev".cyan());
+    let next = if has_provider()? {
+        format!("Run {} to start.", "kx".cyan())
+    } else {
+        format!("Next, choose an AI model: {}", "kx setup".cyan())
+    };
+    println!("\n  {next}\n");
     Ok(())
 }
 

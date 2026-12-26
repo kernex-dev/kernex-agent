@@ -1,7 +1,8 @@
 //! Which provider kx uses when none is named.
 //!
-//! kx has no default provider. `--provider` (or `KERNEX_PROVIDER`) wins;
-//! without it kx picks from what is configured, in this order, and says on
+//! kx has no default provider. `--provider` (or `KERNEX_PROVIDER`) wins,
+//! then `provider` in `~/.kx/config.toml`, where `kx setup` saves a choice.
+//! Without them kx picks from what is configured, in this order, and says on
 //! stderr which one it chose and why:
 //!
 //! 1. an API key in the environment, in the order of
@@ -10,7 +11,8 @@
 //!    `127.0.0.1:11434`);
 //! 3. an agent CLI on `PATH`: `claude`, then `opencode`.
 //!
-//! When nothing is found the command stops with the ways to configure one.
+//! When nothing usable is found, a command run in a terminal starts
+//! [`setup`](crate::setup); any other stops and names it.
 //! Commands that never call a model do not look. A named `ollama` without
 //! a base URL also reads `OLLAMA_HOST`, and uses the same default address.
 //! `KERNEX_API_KEY` (or `--api-key`)
@@ -21,8 +23,11 @@ use std::time::Duration;
 
 use colored::Colorize;
 
+use crate::agent_sandbox::UserConfig;
 use crate::cli::{Cli, Command, PipelineAction};
-use crate::runtime_glue::{ProviderFlags, ProviderSpec, PROVIDERS};
+use crate::project_trust::has_terminal;
+use crate::runtime_glue::{data_dir_for, ProviderFlags, ProviderSpec, PROVIDERS};
+use crate::setup::{self, Picked};
 
 /// Where Ollama listens unless `OLLAMA_HOST` says otherwise.
 const OLLAMA_DEFAULT: &str = "http://127.0.0.1:11434";
@@ -53,13 +58,141 @@ pub struct Probe<'a> {
 /// compose files pass `KERNEX_MODEL`, `KERNEX_API_KEY` and `KERNEX_BASE_URL`
 /// empty when `.env` leaves them out.
 pub fn provider_flags(cli: &Cli) -> anyhow::Result<ProviderFlags> {
-    let choice = for_command(cli.command.as_ref(), cli.provider.as_deref())?;
+    let command = cli.command.as_ref();
+    let filled = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty());
+    let named = filled(&cli.provider);
+    let saved = if needs_provider(command) {
+        UserConfig::load()?
+    } else {
+        UserConfig::default()
+    };
+    let nothing_said = named.is_none() && filled(&saved.provider).is_none();
+    let may_ask = nothing_said && works_for_the_user(command) && has_terminal();
+
+    let picked = if may_ask { ask_if_needed(cli)? } else { None };
+    let (provider, saved_model) = match picked {
+        Some(picked) => (Some(picked.provider), picked.model),
+        None => {
+            let provider = filled(&saved.provider);
+            // The saved model belongs to the saved provider.
+            let ours = provider.as_deref().is_some_and(|p| {
+                named
+                    .as_deref()
+                    .is_none_or(|n| n.trim().eq_ignore_ascii_case(p.trim()))
+            });
+            (named.or(provider), filled(&saved.model).filter(|_| ours))
+        }
+    };
+    let choice = for_command(command, provider.as_deref())?;
     if serve_ignores_openai_api(cli) {
         eprintln!(
             "warning: kx serve jobs ignore --openai-api / KERNEX_OPENAI_API and use the API their base URL implies"
         );
     }
-    Ok(flags_for(cli, choice))
+    let mut flags = flags_for(cli, choice);
+    flags.saved_model = saved_model;
+    if needs_provider(command) && flags.name.trim().eq_ignore_ascii_case("ollama") {
+        use_installed_model(&mut flags);
+    }
+    // Serve jobs read no project config, so the saved model is the model.
+    if command.is_some_and(is_serve) {
+        flags.model = flags.model.take().or(flags.saved_model.clone());
+    }
+    Ok(flags)
+}
+
+/// `flags` with the address of Ollama filled in when that is the provider.
+pub fn with_ollama_host(mut flags: ProviderFlags) -> ProviderFlags {
+    if flags.name == "ollama" && flags.base_url.is_none() {
+        flags.base_url = Some(ollama_host());
+    }
+    flags
+}
+
+/// Whether `command` is work someone started at the terminal and waits for,
+/// as opposed to a diagnosis or a server.
+fn works_for_the_user(command: Option<&Command>) -> bool {
+    needs_provider(command) && !command.is_some_and(|c| is_serve(c) || matches!(c, Command::Doctor))
+}
+
+/// Start the setup when what kx finds on its own would not work: nothing at
+/// all, a Claude CLI without a login for kx, or an Ollama without a model
+/// kx can settle on. Leaves the process when the user quits it or has
+/// something to do first.
+fn ask_if_needed(cli: &Cli) -> anyhow::Result<Option<Picked>> {
+    let cwd = std::env::current_dir()?;
+    let project = cli
+        .project
+        .clone()
+        .unwrap_or_else(|| crate::stack::project_name(&cwd));
+    let data_dir = data_dir_for(&project);
+    let picked = match choose(None) {
+        Ok(found) if found.name == "claude-code" => {
+            if crate::provider_check::has_claude_login(&data_dir) {
+                return Ok(None);
+            }
+            setup::run(&data_dir)?
+        }
+        Ok(found) if found.name == "ollama" => {
+            let models = ollama_chat_models(&ollama_host()).unwrap_or_default();
+            let settled = cli.model.is_some()
+                || project_model().is_some()
+                || has_default_model(&models)
+                || models.iter().filter(|m| m.tools).count() == 1;
+            if settled {
+                return Ok(None);
+            }
+            setup::run_ollama()?
+        }
+        Ok(_) => return Ok(None),
+        Err(_) => setup::run(&data_dir)?,
+    };
+    match picked {
+        Some(picked) if picked.ready => {
+            eprintln!();
+            Ok(Some(picked))
+        }
+        // Nothing runs yet, so there is nothing to unwind.
+        _ => std::process::exit(1),
+    }
+}
+
+/// The model the project's `.kx.toml` names. An unreadable file is reported
+/// where the command loads it.
+fn project_model() -> Option<String> {
+    let cwd = std::env::current_dir().ok()?;
+    crate::config::ProjectConfig::load(&cwd)
+        .ok()?
+        .provider?
+        .model
+}
+
+fn has_default_model(models: &[OllamaModel]) -> bool {
+    let default = crate::runtime_glue::default_model("ollama");
+    let tagged = format!("{default}:latest");
+    models
+        .iter()
+        .any(|m| m.name.eq_ignore_ascii_case(default) || m.name.eq_ignore_ascii_case(&tagged))
+}
+
+/// When no model is named and Ollama does not have the default one, use an
+/// installed model that can use tools, and say so.
+fn use_installed_model(flags: &mut ProviderFlags) {
+    if flags.model.is_some() || flags.saved_model.is_some() || project_model().is_some() {
+        return;
+    }
+    let url = flags.base_url.clone().unwrap_or_else(ollama_host);
+    let models = ollama_chat_models(&url).unwrap_or_default();
+    if has_default_model(&models) {
+        return;
+    }
+    if let Some(model) = models.into_iter().find(|m| m.tools) {
+        eprintln!(
+            "kx: using the installed model {}; pass -m or run `kx setup` to pick another",
+            model.name
+        );
+        flags.saved_model = Some(model.name);
+    }
 }
 
 /// Whether this is `kx serve` with `--openai-api` set: its jobs do not read it.
@@ -72,6 +205,7 @@ fn flags_for(cli: &Cli, choice: Choice) -> ProviderFlags {
     ProviderFlags {
         name: choice.name,
         model: set(&cli.model),
+        saved_model: None,
         // A key without a provider name belongs to no provider in particular,
         // so a provider kx picked uses its own key variable.
         api_key: set(&cli.api_key).filter(|_| choice.reason.is_none()),
@@ -103,8 +237,8 @@ pub fn for_command(command: Option<&Command>, named: Option<&str>) -> anyhow::Re
         Ok(choice) => {
             if let Some(reason) = &choice.reason {
                 eprintln!(
-                    "kx: using provider {} ({reason}); pass --provider or set \
-                     KERNEX_PROVIDER to pick another",
+                    "kx: using provider {} ({reason}); run `kx setup` or pass --provider \
+                     to pick another",
                     choice.name
                 );
             }
@@ -164,11 +298,7 @@ pub fn choose(named: Option<&str>) -> anyhow::Result<Choice> {
 /// The provider `named`, or the first one configured. See the module docs
 /// for the order.
 pub fn choose_with(named: Option<&str>, probe: &Probe<'_>) -> anyhow::Result<Choice> {
-    let host = (probe.env)("OLLAMA_HOST").filter(|h| !h.trim().is_empty());
-    let url = host
-        .as_deref()
-        .map(ollama_url)
-        .unwrap_or_else(|| OLLAMA_DEFAULT.to_string());
+    let url = ollama_host_in(probe.env);
     if let Some(name) = named.map(str::trim).filter(|n| !n.is_empty()) {
         let ollama = name.eq_ignore_ascii_case("ollama");
         return Ok(Choice {
@@ -218,8 +348,9 @@ pub fn choose_with(named: Option<&str>, probe: &Probe<'_>) -> anyhow::Result<Cho
 
     let vars: Vec<&str> = PROVIDERS.iter().filter_map(|p| p.api_key_env).collect();
     let mut msg = format!(
-        "no provider is configured. Set an API key ({}), start Ollama ({url}), install the \
-         claude or opencode CLI, or pass --provider <name>",
+        "no AI provider is set up yet. Run `kx setup` in a terminal to choose one. kx also \
+         finds one by itself: an API key ({}), Ollama running at {url}, or the claude or \
+         opencode CLI",
         vars.join(", ")
     );
     if set("KERNEX_API_KEY") {
@@ -387,6 +518,17 @@ fn printable(url: &str) -> Option<String> {
     Some(url.as_str().trim_end_matches('/').to_string())
 }
 
+/// Where kx looks for Ollama: `OLLAMA_HOST`, else the default address.
+pub fn ollama_host() -> String {
+    ollama_host_in(&|k| std::env::var(k).ok())
+}
+
+fn ollama_host_in(env: &dyn Fn(&str) -> Option<String>) -> String {
+    env("OLLAMA_HOST")
+        .filter(|h| !h.trim().is_empty())
+        .map_or_else(|| OLLAMA_DEFAULT.to_string(), |h| ollama_url(&h))
+}
+
 /// `OLLAMA_HOST` as a URL, read the way Ollama reads it: `host` or
 /// `host:port` is plain HTTP on port 11434 by default, while a URL with
 /// `http://` or `https://` defaults to port 80 or 443. A path is dropped.
@@ -462,6 +604,54 @@ pub fn ollama_models(url: &str) -> Option<Vec<String>> {
     model_names(&body)
 }
 
+/// An installed model that can hold a conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OllamaModel {
+    pub name: String,
+    /// Whether it can call tools. Without them kx cannot read the project.
+    pub tools: bool,
+}
+
+/// The models at `url` that can chat, those with tools first, or `None`
+/// when no Ollama answers.
+pub fn ollama_chat_models(url: &str) -> Option<Vec<OllamaModel>> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_millis(300))
+        .timeout(Duration::from_secs(2))
+        .build();
+    let show = format!("{}/api/show", url.trim_end_matches('/'));
+    let mut models: Vec<OllamaModel> = ollama_models(url)?
+        .into_iter()
+        .filter_map(|name| {
+            let body = serde_json::json!({ "model": name }).to_string();
+            let answer = agent
+                .post(&show)
+                .send_string(&body)
+                .ok()
+                .and_then(|r| r.into_string().ok())
+                .unwrap_or_default();
+            chat_model(name, &answer)
+        })
+        .collect();
+    models.sort_by_key(|m| !m.tools);
+    Some(models)
+}
+
+/// `name` as a chat model, by the `capabilities` in the body of an
+/// `/api/show` answer. An Ollama that does not list them says nothing
+/// against the model.
+fn chat_model(name: String, show: &str) -> Option<OllamaModel> {
+    let show: serde_json::Value = serde_json::from_str(show).unwrap_or_default();
+    let Some(list) = show.get("capabilities").and_then(|c| c.as_array()) else {
+        return Some(OllamaModel { name, tools: true });
+    };
+    let can = |what: &str| list.iter().any(|c| c.as_str() == Some(what));
+    can("completion").then(|| OllamaModel {
+        name,
+        tools: can("tools"),
+    })
+}
+
 /// The model names in the body of an Ollama `/api/tags` answer.
 fn model_names(body: &str) -> Option<Vec<String>> {
     let body: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -475,7 +665,7 @@ fn model_names(body: &str) -> Option<Vec<String>> {
 }
 
 /// Whether `program` is an executable file in a `PATH` directory.
-fn on_path(program: &str) -> bool {
+pub fn on_path(program: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         return false;
     };
@@ -498,6 +688,20 @@ fn is_executable(p: &Path) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn only_models_that_chat_are_offered() {
+        let model = |show: &str| chat_model("m".into(), show).map(|m| m.tools);
+        assert_eq!(
+            model(r#"{"capabilities":["completion","tools"]}"#),
+            Some(true)
+        );
+        assert_eq!(model(r#"{"capabilities":["completion"]}"#), Some(false));
+        assert_eq!(model(r#"{"capabilities":["embedding"]}"#), None);
+        // An older Ollama does not say.
+        assert_eq!(model("{}"), Some(true));
+        assert_eq!(model(""), Some(true));
+    }
 
     #[test]
     fn model_names_reads_an_ollama_tags_answer() {
@@ -620,9 +824,8 @@ mod tests {
     #[test]
     fn nothing_configured_says_how_to_configure_one() {
         let e = run(None, &[], false, &[]).unwrap_err().to_string();
-        assert!(e.contains("no provider is configured"), "{e}");
+        assert!(e.contains("kx setup"), "{e}");
         assert!(e.contains("ANTHROPIC_API_KEY"), "{e}");
-        assert!(e.contains("--provider"), "{e}");
         assert!(!e.contains("KERNEX_API_KEY"), "{e}");
         let e = run(None, &[("KERNEX_API_KEY", "k")], false, &[])
             .unwrap_err()
