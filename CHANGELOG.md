@@ -24,8 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`kx audit` and `kx docs` exit with 1 when they fail.** They printed the
   error and exited with 0, so a CI job passed.
-- **`kx audit` and `kx docs` ask for a report only.** The model often edited
-  the project's files during an audit.
+- **`kx audit` and `kx docs` cannot change the project.** The model often
+  edited files during an audit. They now only read and search: no shell and
+  no writes, whatever the model tries. `opencode` takes no tool list, so
+  this does not limit it, nor an explicit `--cli-tools`.
 - **`--project` applies to `kx audit`, `kx docs` and `kx pipeline`.** They
   used the directory name.
 - **The model is told the working directory** and to use relative paths. It

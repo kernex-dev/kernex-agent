@@ -54,6 +54,45 @@ impl HookRunner for CliHookRunner {
     async fn on_stop(&self, _final_text: &str) {}
 }
 
+/// In-process tools a command that only reports may call.
+const REPORT_TOOLS: [&str; 3] = ["read", "grep", "glob"];
+
+/// The hook of `kx audit` and `kx docs`: reading and searching only. Asked
+/// in words alone, the model still edited the project it was auditing.
+pub struct ReportHookRunner(pub CliHookRunner);
+
+#[async_trait]
+impl HookRunner for ReportHookRunner {
+    async fn pre_tool(&self, tool_name: &str, input: &Value) -> HookOutcome {
+        if !REPORT_TOOLS.contains(&tool_name) {
+            return HookOutcome::Blocked(format!(
+                "`{tool_name}` is not available: this command only reports. \
+                 Use read, grep and glob, and put suggested changes in the report."
+            ));
+        }
+        self.0.pre_tool(tool_name, input).await
+    }
+
+    async fn post_tool(&self, tool_name: &str, result: &str, is_error: bool) {
+        self.0.post_tool(tool_name, result, is_error).await;
+    }
+
+    async fn on_stop(&self, final_text: &str) {
+        self.0.on_stop(final_text).await;
+    }
+}
+
+/// `flags` for a command that only reports. An agent CLI runs its own tools
+/// where no hook sees them, so it gets the same limit as a tool list, unless
+/// the user gave one. `opencode` takes no list.
+pub fn report_flags(flags: &ProviderFlags) -> ProviderFlags {
+    let mut flags = flags.clone();
+    if flags.access.cli_tools.is_empty() && !flags.name.trim().eq_ignore_ascii_case("opencode") {
+        flags.access.cli_tools = ["Read", "Grep", "Glob"].map(String::from).to_vec();
+    }
+    flags
+}
+
 #[derive(Clone, Default)]
 pub struct ProviderFlags {
     pub name: String,
@@ -623,6 +662,26 @@ mod tests {
 
     /// `build_provider` must hand an agent CLI its tool list: without one,
     /// claude-code runs every tool with its permission checks off.
+    #[tokio::test]
+    async fn a_report_command_can_only_read() {
+        let hook = ReportHookRunner(CliHookRunner { verbose: false });
+        for tool in ["read", "grep", "glob"] {
+            let outcome = hook.pre_tool(tool, &Value::Null).await;
+            assert!(matches!(outcome, HookOutcome::Allow), "{tool}");
+        }
+        for tool in ["bash", "write", "edit", "web_fetch", "some_toolbox"] {
+            let outcome = hook.pre_tool(tool, &Value::Null).await;
+            assert!(matches!(outcome, HookOutcome::Blocked(_)), "{tool}");
+        }
+
+        let tools = |f: ProviderFlags| report_flags(&f).access.cli_tools;
+        assert_eq!(tools(test_flags("claude-code")), ["Read", "Grep", "Glob"]);
+        assert!(tools(test_flags("opencode")).is_empty());
+        let mut own = test_flags("claude-code");
+        own.access.cli_tools = vec!["all".to_string()];
+        assert_eq!(tools(own), ["all"]);
+    }
+
     #[test]
     fn build_provider_gives_the_agent_cli_its_tool_list() {
         let config = config::ProjectConfig::default();

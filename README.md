@@ -351,8 +351,8 @@ curl -s -X POST http://localhost:8080/webhook/pr-review \
 | Command | Description |
 |---------|-------------|
 | `kx dev` | Interactive session (the default when no subcommand is given) |
-| `kx audit` | Repository health audit: dependencies, tests, docs, structure |
-| `kx docs` | Documentation audit: finds outdated docs |
+| `kx audit` | Repository health audit: dependencies, tests, docs, structure. Reads and searches files only |
+| `kx docs` | Documentation audit: finds outdated docs. Reads and searches files only |
 | `kx init` | Sets up kx for the current project and installs the builtin skills |
 | `kx doctor` | Checks provider availability, environment variables and the data directory |
 | `kx pipeline run <name>` / `list` | Runs or lists multi-agent pipelines |

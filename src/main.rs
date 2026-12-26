@@ -9,6 +9,7 @@
 // library crate path (e.g. `use kernex_agent::mem::cli::*`).
 #[cfg(feature = "memory-cli")]
 use kernex_agent::mem;
+use kernex_agent::runtime_glue::{report_flags, ReportHookRunner};
 use kernex_agent::{
     build_provider, builtins, cli, commands, config, context_needs, data_dir_for, loader, prompts,
     provider_check, scheduler, session, skills, stack, CliHookRunner, ProviderFlags, PROVIDERS,
@@ -812,7 +813,7 @@ async fn cmd_audit(flags: &ProviderFlags) -> anyhow::Result<()> {
              7. **CI/CD** — build config, missing checks\n\n\
              Provide a structured report with severity levels (critical/warning/info) \
              and actionable recommendations. \
-             This is a report: do not change any file.",
+             This is a report: you can read and search files, not change them or run commands.",
             stack, name
         )
     })
@@ -832,7 +833,7 @@ async fn cmd_docs(flags: &ProviderFlags) -> anyhow::Result<()> {
              6. **Architecture docs** — missing high-level design documentation\n\n\
              For each issue found, suggest specific fixes. \
              Flag any docs that reference code that no longer exists. \
-             This is a report: do not change any file.",
+             This is a report: you can read and search files, not change them or run commands.",
             stack, name
         )
     })
@@ -845,6 +846,7 @@ async fn run_oneshot_command(
     label: &str,
     build_prompt: impl FnOnce(stack::Stack, &str) -> String,
 ) -> anyhow::Result<()> {
+    let flags = &report_flags(flags);
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
     let detected_stack = project_config.resolve_stack(stack::detect(&cwd));
@@ -867,9 +869,9 @@ async fn run_oneshot_command(
         .channel(channel)
         .project(&project_name)
         .auto_compact(flags.auto_compact)
-        .hook_runner(Arc::new(CliHookRunner {
+        .hook_runner(Arc::new(ReportHookRunner(CliHookRunner {
             verbose: flags.verbose,
-        }))
+        })))
         .build()
         .await?;
 
