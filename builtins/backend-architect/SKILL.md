@@ -25,12 +25,6 @@ files = [
 ]
 network = ["localhost"]
 commands = ["npm", "npx", "cargo", "python", "go", "docker"]
-
-[toolbox.db_query]
-description = "Execute a read-only SQL query against a PostgreSQL database."
-command = "psql"
-args = ["-c"]
-parameters = { type = "object", properties = { query = { type = "string", description = "SQL query to execute (SELECT only)" }, database = { type = "string", description = "Database connection string or name" } }, required = ["query", "database"] }
 ---
 
 # Backend Architect

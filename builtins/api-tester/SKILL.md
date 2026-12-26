@@ -21,12 +21,6 @@ files = [
 network = ["localhost"]
 commands = ["npm", "npx", "cargo", "curl"]
 
-[toolbox.api_request]
-description = "Send an HTTP request to an API endpoint and return the response."
-command = "curl"
-args = ["-s", "-w", "\n---HTTP_STATUS:%{http_code}---\n---RESPONSE_TIME:%{time_total}---"]
-parameters = { type = "object", properties = { url = { type = "string", description = "Full URL to request" }, method = { type = "string", description = "HTTP method (GET, POST, PUT, PATCH, DELETE)" }, body = { type = "string", description = "Request body (JSON string)" }, headers = { type = "string", description = "Headers as 'Key: Value' (comma-separated)" }, auth = { type = "string", description = "Authorization header value" } }, required = ["url"] }
-
 [toolbox.api_load_test]
 description = "Run a basic load test against an endpoint using hey."
 command = "npx"
