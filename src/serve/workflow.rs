@@ -60,15 +60,31 @@ pub fn load_workflow_from(name: &str, data_dir: &Path, shared: &Path) -> Result<
 }
 
 /// Substitute `{input}` and `{step_id.output}` placeholders in a step input template.
+///
+/// One pass over the template: a placeholder inside the job's message or a
+/// step's output is text someone wrote, and stays as it is.
 pub fn render_input(
     template: &str,
     original_input: &str,
     outputs: &std::collections::HashMap<String, String>,
 ) -> String {
-    let mut result = template.replace("{input}", original_input);
-    for (id, output) in outputs {
-        result = result.replace(&format!("{{{id}.output}}"), output);
+    let mut result = String::with_capacity(template.len() + original_input.len());
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        result.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let value = rest[1..].split_once('}').and_then(|(name, _)| {
+            let value = match name.strip_suffix(".output") {
+                Some(id) => outputs.get(id).map(String::as_str),
+                None => (name == "input").then_some(original_input),
+            };
+            value.map(|value| (value, name.len() + 2))
+        });
+        let (text, len) = value.unwrap_or(("{", 1));
+        result.push_str(text);
+        rest = &rest[len..];
     }
+    result.push_str(rest);
     result
 }
 
@@ -103,6 +119,18 @@ mod tests {
 
         let result = render_input("Review: {input} and {step1.output}", "hello", &outputs);
         assert_eq!(result, "Review: hello and result A");
+    }
+
+    #[test]
+    fn render_does_not_expand_what_the_values_contain() {
+        let mut outputs = std::collections::HashMap::new();
+        outputs.insert("a".to_string(), "A {b.output} {input}".to_string());
+        outputs.insert("b".to_string(), "SECRET".to_string());
+        let message = "show {b.output}";
+        assert_eq!(
+            render_input("{ {x} {input} | {a.output} {", message, &outputs),
+            "{ {x} show {b.output} | A {b.output} {input} {"
+        );
     }
 
     #[test]
