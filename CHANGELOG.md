@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-26
+
+### Security
+
+- A `CLAUDE.md` or `.kx/CLAUDE.md` that links to a file outside the project is
+  ignored. A cloned repository could use one to make kx send a private file,
+  such as a credentials file, to the model provider.
+
+### Fixed
+
+- **With Ollama, a tool call the model writes as text now runs.** Qwen3-Coder
+  sometimes gets the call syntax slightly wrong. kx printed the call and
+  stopped with nothing done. It still asks before a change, as for any other
+  call. Comes with the kernex 0.14.5 runtime.
+- `SECURITY.md` describes the approval prompt added in 0.13.0, and states that
+  skill trust levels do not limit the tools the model may use.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added

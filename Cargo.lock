@@ -1385,9 +1385,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-adapter-core"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a22befb948355852017391b81185d1211da110764f428f91e7c73b11c79233df"
+checksum = "60cdddbabaf8716af1a40ab1eeaf96e612af212429ee171d654310144577257b"
 dependencies = [
  "async-trait",
  "serde",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "kernex-agent"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1444,9 +1444,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-core"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9936e26430ac0e24bb297dc59a6fff1762df430d2a67181124db0a8634dfb04b"
+checksum = "a6b0e6a5bcba9ce25f6562778215ca9236790f11f5f02aa793b3f8e121dd65b9"
 dependencies = [
  "async-trait",
  "basic-toml",
@@ -1461,9 +1461,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-memory"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1cc2387121507c81462cae13cefe2d4e72538824f325995b704e581e995baf1"
+checksum = "af9f33bc85a3957c07c733bf6a9b28770b6926c17ce2955299ad264b0124db8a"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1479,9 +1479,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-pipelines"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9544ce86440e75a42e3e01bcd381be8cc297258bce92563efd5e3eef9170e99d"
+checksum = "b4d5ae146faf84130050bb95bdc66190e2e617296e909226b165f1056cda816c"
 dependencies = [
  "basic-toml",
  "kernex-core",
@@ -1491,9 +1491,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-providers"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42b6eaa459ee9e8b207e236db4e8bcbc66175ee19ade35887b3fa48c0b7928c3"
+checksum = "d967670aa03aac49a4cf663a1bbd6965ca7a4db57930f15765d2288ceb391ff0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1517,9 +1517,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-runtime"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e2e5f0d01e78a063b0ebc40ff790e9a9af642e0aaf731941c223b2319e7ea1c"
+checksum = "7f70a69403724fdb3fea582b69c2b7222dad23f6ad652b8bbf1e1d25efbb9364"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1536,9 +1536,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-sandbox"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "578001299818998a9107ec6832776536d0f83bd9f922b524696c51195138e095"
+checksum = "cfca3481a622b2a95581e81af0a330f22e537cca9ac5ba20015d292e3560d812"
 dependencies = [
  "anyhow",
  "landlock",
@@ -1549,9 +1549,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-skills"
-version = "0.14.4"
+version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29b8f7958415198af103615e318bc4a7b33bc3f34659cc7e3eb8f635d825e478"
+checksum = "f101bd82040cdabf5b3b3f8db014338252b295353dfc5229e4145afd1d41a830"
 dependencies = [
  "basic-toml",
  "kernex-core",

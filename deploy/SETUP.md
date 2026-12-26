@@ -17,7 +17,7 @@ No build step required — pull the pre-built image from GHCR.
 ## Pulling the Image from GHCR
 
 The image is published publicly at `ghcr.io/kernex-dev/kernex-agent`, tagged per release
-(`0.13.0`, `0.13`, `latest`). The compose files pin the release they shipped with. No authentication
+(`0.13.1`, `0.13`, `latest`). The compose files pin the release they shipped with. No authentication
 is required to pull it. If you receive a 401 or 403, check that:
 
 1. The package visibility is set to **Public** at
@@ -82,7 +82,7 @@ the `kx_data` volume. Subsequent restarts skip this and use the persisted state.
 
 ```bash
 curl http://localhost:8080/health
-# {"status":"ok","version":"0.13.0","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
+# {"status":"ok","version":"0.13.1","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
 ```
 
 ---
@@ -141,7 +141,7 @@ Caddy obtains a TLS certificate automatically on first start.
 
 ```bash
 curl https://api.yourdomain.com/health
-# {"status":"ok","version":"0.13.0","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
+# {"status":"ok","version":"0.13.1","jobs":{"queued":0,"running":0,"done":0,"flagged":0,"failed":0,"total":0},"last_job_completed_at":null,"stale_after_secs":900,"flags":[]}
 ```
 
 ---
@@ -379,7 +379,7 @@ Set the release you want in `.env`, then pull and restart:
 
 ```bash
 # .env
-KX_VERSION=0.13.0
+KX_VERSION=0.13.1
 ```
 
 ```bash
@@ -426,7 +426,7 @@ The base `ghcr.io/kernex-dev/kernex-agent` image does not include it. If your sa
 `psql "$DATABASE_URL" -c "..."`, extend the image:
 
 ```dockerfile
-FROM ghcr.io/kernex-dev/kernex-agent:0.13.0
+FROM ghcr.io/kernex-dev/kernex-agent:0.13.1
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
     && rm -rf /var/lib/apt/lists/*
