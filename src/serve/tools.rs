@@ -93,6 +93,12 @@ impl JobTools {
                  the `--tools` profile"
             );
         }
+        if args.changes.is_some() {
+            anyhow::bail!(
+                "`--changes` (or KX_CHANGES) does not apply to `kx serve`; its jobs use the \
+                 `--tools` profile"
+            );
+        }
         Ok(Self::with_access(
             profile,
             ToolAccess::without_project(args)?,
@@ -251,6 +257,12 @@ mod tests {
             ..Default::default()
         };
         assert!(JobTools::new(ToolProfile::ReadOnly, &empty).is_ok());
+
+        let changes = AccessArgs {
+            changes: Some(crate::approval::Changes::Allow),
+            ..Default::default()
+        };
+        assert!(JobTools::new(ToolProfile::ReadOnly, &changes).is_err());
     }
 
     /// The read tools a read-only job keeps are confined by the runtime:

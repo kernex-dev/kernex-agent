@@ -16,6 +16,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod agent_sandbox;
+pub mod approval;
 pub mod builtins;
 pub mod cli;
 pub mod cli_tools;

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **kx asks before it changes something.** An edit, a shell command or a
+  skill's tool is shown first and waits for your answer: yes, no, or all of
+  that kind for the session. Reading, searching and commands such as `ls`
+  or `git diff` run without a question. `--changes allow` goes ahead
+  without asking and `--changes deny` refuses every change (env
+  `KX_CHANGES`, `changes` in `~/.kx/config.toml`). A repository cannot set it.
+
+### Changed
+
+- **Breaking: without a terminal, changes are refused.** A script or CI job
+  that lets kx edit files or run commands needs `--changes allow`. So do
+  tasks scheduled with `kx cron`. Pipelines and `kx serve` work as before,
+  and so do `claude-code` and `opencode`, which run their own tools.
+
 ## [0.12.2] - 2026-12-26
 
 ### Changed

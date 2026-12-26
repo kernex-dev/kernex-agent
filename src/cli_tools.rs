@@ -19,6 +19,7 @@ use kernex_providers::WebFetchPolicy;
 use serde::Deserialize;
 
 use crate::agent_sandbox::{AccessArgs, UserConfig};
+use crate::approval::Changes;
 use crate::runtime_glue::ProviderFlags;
 
 /// What the CLI may use when nothing is configured: read, search and edit
@@ -32,6 +33,9 @@ pub const DEFAULT_CLI_TOOLS: &[&str] = &[
     "NotebookEdit",
     "TodoWrite",
 ];
+
+/// What the CLI may use when it may change nothing.
+pub const READ_ONLY_CLI_TOOLS: [&str; 3] = ["Read", "Grep", "Glob"];
 
 /// `cli_tools` in `~/.kx/config.toml`: `"all"`, `"default"`, or a list of
 /// tools.
@@ -84,6 +88,10 @@ pub fn for_provider(
 ) -> anyhow::Result<Option<Vec<String>>> {
     if !is_agent_cli(provider) {
         return Ok(None);
+    }
+    // No hook sees the CLI's own tools, so its list is what holds `deny`.
+    if args.changes.or(user.changes) == Some(Changes::Deny) {
+        return Ok(Some(READ_ONLY_CLI_TOOLS.map(String::from).to_vec()));
     }
     resolve(&args.cli_tools, user.cli_tools.as_ref(), web_fetch)
 }

@@ -414,9 +414,10 @@ widen that on purpose:
 | Hosts the `web_fetch` tool may reach | `--web-fetch <host>` (repeatable or comma-separated; `all` for any public host, `none` to turn it off; env `KX_WEB_FETCH`) | `web_fetch = ["docs.rs", "*.crates.io"]` or `web_fetch = "all"` | off |
 | Extra directories the file tools may read | `--read-path <dir>` (repeatable) | `read_paths = ["/opt/shared-docs", "~/notes"]` | none |
 | Tools the `claude-code` and `opencode` CLIs may use | `--cli-tools <tool>` (comma-separated, commas inside parentheses kept; `all` or `default`; env `KX_CLI_TOOLS`) | `cli_tools = ["Read", "Edit", "Bash(cargo test *)"]` or `cli_tools = "all"` | read, search and edit files; no shell |
+| Edits, shell commands and skill tools | `--changes ask`, `allow` or `deny` (env `KX_CHANGES`) | `changes = "allow"` | `ask` (see [Approving changes](#approving-changes)) |
 
 These keys belong in `~/.kx/config.toml`, which applies to every project and
-which no repository can change. For `web_fetch` and `cli_tools` the flag
+which no repository can change. For `web_fetch`, `cli_tools` and `changes` the flag
 replaces the config value; `read_paths` from the config and the flags add
 up. Relative paths are
 taken from your home directory in the config and from the current directory
@@ -433,6 +434,34 @@ WebSearch tools, which cannot be held to a host list: they get them only
 with `--web-fetch all` (or `web_fetch = "all"`). When `cli_tools` gives
 them a shell, it has the network whatever `web_fetch` says (see
 [How the agent CLIs run their tools](#how-the-agent-clis-run-their-tools)).
+
+### Approving changes
+
+Before the agent edits a file, runs a command or uses a skill's tool, kx
+shows it and asks:
+
+```
+kx wants to edit src/pricing.py
+  -     return round(price * (1 - percent))
+  +     return round(price * (1 - percent / 100))
+Allow? [y]es, [N]o, [a]ll edits this session:
+```
+
+Enter means no. Reading and searching files never ask, and neither do
+commands that only read, such as `ls`, `cat a.txt | head` or `git diff`.
+
+- **Scripts and CI:** without a terminal there is nobody to ask, so changes are
+  refused. Pass `--changes allow` for a run that should make them:
+  `kx --changes allow "fix the failing test"`.
+- **Read only:** `--changes deny` refuses every change.
+- **Scheduled tasks** (`kx cron`) run in the background and cannot ask. They
+  change things only with `allow`.
+- **Pipelines** (`kx pipeline run`) make their changes without asking unless
+  you set `changes`.
+- **`claude-code` and `opencode`** run their own tools, which kx does not
+  see. `ask` does not reach them. `deny` leaves `claude-code` only its read
+  and search tools, and `opencode` does not run with it.
+- **`kx serve`** uses `--tools` instead.
 
 ### Stack options
 

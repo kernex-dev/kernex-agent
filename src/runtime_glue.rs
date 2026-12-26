@@ -88,7 +88,9 @@ impl HookRunner for ReportHookRunner {
 pub fn report_flags(flags: &ProviderFlags) -> ProviderFlags {
     let mut flags = flags.clone();
     if flags.access.cli_tools.is_empty() && !flags.name.trim().eq_ignore_ascii_case("opencode") {
-        flags.access.cli_tools = ["Read", "Grep", "Glob"].map(String::from).to_vec();
+        flags.access.cli_tools = crate::cli_tools::READ_ONLY_CLI_TOOLS
+            .map(String::from)
+            .to_vec();
     }
     flags
 }

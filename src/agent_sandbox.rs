@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use kernex_providers::WebFetchPolicy;
 use serde::Deserialize;
 
+use crate::approval::Changes;
 use crate::config::ProjectConfig;
 
 /// Flags that widen what the tools may reach for one run.
@@ -59,6 +60,21 @@ pub struct AccessArgs {
         env = "KX_CLI_TOOLS"
     )]
     pub cli_tools: Vec<String>,
+
+    /// What happens when the model wants to edit a file, run a command that
+    /// does more than read, or use a skill's tool: `ask` (the default;
+    /// refuses when there is no terminal to ask on), `allow` or `deny`.
+    /// Replaces `changes` from config. A pipeline runs with `allow` unless
+    /// set. claude-code and opencode run their own tools, so of these only
+    /// `deny` reaches them. `kx serve` uses `--tools` instead
+    #[arg(
+        long = "changes",
+        global = true,
+        value_name = "ask|allow|deny",
+        env = "KX_CHANGES",
+        hide_possible_values = true
+    )]
+    pub changes: Option<Changes>,
 }
 
 /// `web_fetch` in a config file: `"all"`, `"none"`, or a list of hosts.
@@ -81,6 +97,8 @@ pub struct UserConfig {
     pub read_paths: Vec<PathBuf>,
     /// Tools the agent CLIs may use. See [`crate::cli_tools`].
     pub cli_tools: Option<crate::cli_tools::CliToolsSetting>,
+    /// Whether the model may change things. See [`crate::approval`].
+    pub changes: Option<Changes>,
 }
 
 impl UserConfig {
@@ -385,6 +403,7 @@ mod tests {
         AccessArgs {
             web_fetch: web_fetch.iter().map(|s| s.to_string()).collect(),
             read_paths: read_paths.iter().map(PathBuf::from).collect(),
+            changes: None,
             cli_tools: Vec::new(),
         }
     }

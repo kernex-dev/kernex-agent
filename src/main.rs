@@ -7,12 +7,15 @@
 // `mem::`, etc. paths continue to resolve. The binary entry point
 // remains here; integration tests reach the same modules via the
 // library crate path (e.g. `use kernex_agent::mem::cli::*`).
+use kernex_agent::agent_sandbox::UserConfig;
+use kernex_agent::approval::{in_foreground, ApprovalHook, Changes};
 #[cfg(feature = "memory-cli")]
 use kernex_agent::mem;
 use kernex_agent::runtime_glue::{report_flags, ReportHookRunner};
 use kernex_agent::{
-    build_provider, builtins, cli, commands, config, context_needs, data_dir_for, loader, prompts,
-    provider_check, scheduler, session, skills, stack, CliHookRunner, ProviderFlags, PROVIDERS,
+    build_provider, builtins, cli, cli_tools, commands, config, context_needs, data_dir_for,
+    loader, prompts, provider_check, scheduler, session, skills, stack, CliHookRunner,
+    ProviderFlags, PROVIDERS,
 };
 
 use std::sync::Arc;
@@ -243,6 +246,11 @@ fn project_system_prompt(
     prompt
 }
 
+/// `--changes`, else `changes` in the user's config.
+fn changes_setting(flags: &ProviderFlags) -> anyhow::Result<Option<Changes>> {
+    Ok(flags.access.changes.or(UserConfig::load()?.changes))
+}
+
 async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
@@ -268,6 +276,7 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
 
     let (raw_provider, model_label) = build_provider(flags, &project_config, &data_dir)?;
     let provider: Arc<dyn Provider> = Arc::from(raw_provider);
+    let changes = changes_setting(flags)?.unwrap_or(Changes::Ask);
 
     provider_check::check_provider(provider.as_ref(), flags).await?;
 
@@ -280,9 +289,12 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
             .channel(flags.channel.as_deref().unwrap_or("cli"))
             .project(&project_name)
             .auto_compact(flags.auto_compact)
-            .hook_runner(Arc::new(CliHookRunner {
-                verbose: flags.verbose,
-            }))
+            .hook_runner(Arc::new(ApprovalHook::new(
+                changes,
+                CliHookRunner {
+                    verbose: flags.verbose,
+                },
+            )))
             .build()
             .await
             .with_context(|| {
@@ -298,16 +310,15 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
     if let Some(msg) = one_shot {
         // One-shot mode does not need the scheduler running.
         let request = Request::text("user", &msg);
-        let response = runtime
-            .complete_with_needs(provider.as_ref(), &request, &needs)
-            .await
-            .map_err(|e| {
-                anyhow::anyhow!(provider_check::explain_error(
-                    provider.name(),
-                    &data_dir,
-                    &e
-                ))
-            })?;
+        let no_spinner = ProgressBar::hidden();
+        let answer = runtime.complete_with_needs(provider.as_ref(), &request, &needs);
+        let response = in_foreground(&no_spinner, answer).await.map_err(|e| {
+            anyhow::anyhow!(provider_check::explain_error(
+                provider.name(),
+                &data_dir,
+                &e
+            ))
+        })?;
         println!("{}", response.text);
         if needs.store {
             commands::close_conversation(&runtime).await;
@@ -330,6 +341,15 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
         model_label.cyan()
     );
     println!("{}", "Type /help for commands, /quit to exit.\n".dimmed());
+    if changes == Changes::Ask && cli_tools::is_agent_cli(&flags.name) {
+        println!(
+            "  {} {} runs its own tools and edits files without asking. \
+             Use {} to only read.\n",
+            "note:".yellow(),
+            flags.name.trim(),
+            "--changes deny".cyan()
+        );
+    }
 
     if skills_manifest.list().is_empty() {
         println!(
@@ -463,7 +483,8 @@ async fn send_message(
     let spinner = create_spinner("Thinking...");
 
     let request = Request::text("user", input);
-    let result = runtime.complete_with_needs(provider, &request, needs).await;
+    let answer = runtime.complete_with_needs(provider, &request, needs);
+    let result = in_foreground(&spinner, answer).await;
 
     spinner.finish_and_clear();
 
@@ -692,6 +713,14 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
             provider_check::check_provider(provider.as_ref(), flags).await?;
 
             // Pre-build one Runtime per unique agent so each runs with its own system prompt.
+            // Running a pipeline asks for its work, so it stops for a question
+            // only when the user set that.
+            let hook = Arc::new(ApprovalHook::new(
+                changes_setting(flags)?.unwrap_or(Changes::Allow),
+                CliHookRunner {
+                    verbose: flags.verbose,
+                },
+            ));
             let mut agent_runtimes: std::collections::HashMap<String, Runtime> =
                 std::collections::HashMap::new();
             for phase in &loaded.topology.phases {
@@ -700,6 +729,7 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
                     &loaded,
                     &phase.agent,
                     &project_name,
+                    &hook,
                     &mut agent_runtimes,
                 )
                 .await?;
@@ -710,6 +740,7 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
                             &loaded,
                             &retry.fix_agent,
                             &project_name,
+                            &hook,
                             &mut agent_runtimes,
                         )
                         .await?;
@@ -1092,6 +1123,7 @@ async fn build_agent_runtime(
     loaded: &kernex_pipelines::LoadedTopology,
     agent_name: &str,
     project_name: &str,
+    hook: &Arc<ApprovalHook>,
     runtimes: &mut std::collections::HashMap<String, Runtime>,
 ) -> anyhow::Result<()> {
     if runtimes.contains_key(agent_name) {
@@ -1106,6 +1138,7 @@ async fn build_agent_runtime(
         .system_prompt(content)
         .channel("pipeline")
         .project(project_name)
+        .hook_runner(hook.clone())
         .build()
         .await?;
     runtimes.insert(agent_name.to_string(), runtime);
@@ -1202,7 +1235,8 @@ async fn execute_single_phase(
 ) -> anyhow::Result<String> {
     let spinner = create_spinner(&format!("Running {label}..."));
     let request = Request::text("pipeline", prompt);
-    let result = runtime.complete_with_needs(provider, &request, needs).await;
+    let answer = runtime.complete_with_needs(provider, &request, needs);
+    let result = in_foreground(&spinner, answer).await;
     spinner.finish_and_clear();
     Ok(result?.text)
 }
