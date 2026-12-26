@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-26
+
 ### Changed
 
 - **kx runs on the kernex 0.14.3 crates.** The binaries and the container
