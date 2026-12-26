@@ -19,8 +19,8 @@ recommended remediation; backports are not provided.
 
 | Version | Supported |
 |---------|-----------|
-| 0.12.x  | Yes       |
-| < 0.12  | No        |
+| 0.13.x  | Yes       |
+| < 0.13  | No        |
 
 ## Security Model
 
@@ -99,7 +99,21 @@ under `all`, because they cannot be held to a host list.
 
 An agent that reads untrusted text can still be steered within those
 limits; with `web_fetch` on, it can send what it can read to an allowed
-host, and with an agent CLI that has a shell, to any host. kx has no per-call approval prompt yet.
+host, and with an agent CLI that has a shell, to any host.
+
+### Approving changes
+
+kx shows an edit, a shell command that does more than read, or a call to a
+skill's tool, and asks before it runs. Without a terminal it refuses them.
+`--changes allow` turns the question off and `--changes deny` refuses every
+change. Limits:
+
+- Reading, searching and `web_fetch` do not ask. That includes a `.env`
+  file in the project, whose content then goes to the model provider.
+- `kx pipeline run` goes ahead without asking unless `changes` is set.
+- `claude-code` and `opencode` run their own tools, so `ask` does not
+  reach them.
+- `kx serve` has no one to ask and uses its tool profile instead.
 
 ### Memory
 
@@ -124,6 +138,11 @@ may set `web_fetch = "none"`, which only narrows; any other `web_fetch` or
 
 ### Skills
 
+- **Trust levels do not limit the model's tools.** The `context:*` and
+  `suggest:*` permissions of a skill are listed in the prompt for the model
+  to respect; nothing enforces them. What is enforced is below: which
+  skills may start a command, and what that command can reach. Text in any
+  installed skill can steer the model within the limits above.
 - **Ref pinning** — `kx skills add owner/repo@<sha|tag>` installs that
   exact ref; the manifest records the requested ref and the resolved
   commit SHA alongside the content SHA-256.
@@ -240,10 +259,10 @@ content.
 Guidance: pin installs to a commit SHA, only install skills from sources
 you have evaluated, and re-run `kx skills verify` after upgrades.
 
-### The kx hook layer is observability, not the permission gate
+### The kx hook layer asks; it is not the sandbox
 
-kx's `HookRunner` logs tool calls (with `--verbose`) and allows them; it
-is not where permissions are enforced. Enforcement lives below it: the
+kx's `HookRunner` logs tool calls (with `--verbose`) and asks before a
+change (see Approving changes). Skill permissions are enforced below it: the
 skill loader's validation chain, the executor's pre-spawn allow-list
 re-check, and the OS sandbox. A skill cannot bypass those layers by the
 hook saying yes. The one exception is `kx serve`, whose hook refuses
