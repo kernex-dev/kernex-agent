@@ -12,7 +12,8 @@ pub const MAX_SKILL_NAME_LEN: usize = 64;
 /// Permissions a skill can request.
 ///
 /// Skills are text-only (SKILL.md), but the text influences the LLM.
-/// Permissions declare *intent* so the user can make informed decisions.
+/// The trust level grants them, and [`super::limits`] holds the session to
+/// that once the model has read the skill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
@@ -100,6 +101,32 @@ pub enum TrustLevel {
     Standard,
     /// Full permissions — all capabilities.
     Trusted,
+}
+
+impl TrustLevel {
+    /// The permissions this level does not grant.
+    pub fn denied(self) -> BTreeSet<Permission> {
+        let granted = Permission::for_trust_level(self);
+        Permission::for_trust_level(TrustLevel::Trusted)
+            .difference(&granted)
+            .copied()
+            .collect()
+    }
+}
+
+impl std::str::FromStr for TrustLevel {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "sandboxed" => Ok(Self::Sandboxed),
+            "standard" => Ok(Self::Standard),
+            "trusted" => Ok(Self::Trusted),
+            other => Err(format!(
+                "invalid trust level: {other} (use sandboxed, standard, or trusted)"
+            )),
+        }
+    }
 }
 
 impl fmt::Display for TrustLevel {

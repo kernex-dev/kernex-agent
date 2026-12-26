@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `kx skills trust <name> <level>` changes the trust level of an installed
+  skill, or sets it for one you wrote or copied in yourself.
+- `kx pipeline run` says at the start when it will make changes without
+  asking.
+
+### Changed
+
+- **Breaking: a skill's trust level now limits what it can lead to.** It was
+  only a line in the prompt. Once the model reads a skill, kx asks about every
+  change its level does not cover, also with `--changes allow`. Without a
+  terminal, in scheduled tasks and in `kx serve --tools full` it refuses. If a
+  script depends on a skill, raise it with `kx skills trust`. The builtin
+  skills are trusted.
+- **Breaking: a project's `.kx.toml` cannot say which skills are trusted.**
+  `skills.default_trust` and `skills.trusted_sources` are ignored with a
+  warning. `skills.blocked` works as before.
+- Pipeline phases and workflow steps receive earlier output marked as
+  information, so that text quoted in it is not taken for instructions.
+
+### Fixed
+
+- `kx skills add` shows the permissions of the trust level you chose.
+- In a workflow, `{step.output}` inside the job's message or a step's output
+  stays as text. It was replaced with that step's output.
+
 ## [0.13.1] - 2026-12-26
 
 ### Security

@@ -457,6 +457,14 @@ pub enum SkillsAction {
         /// Name of the skill to remove
         name: String,
     },
+    /// Set how far an installed skill is trusted
+    Trust {
+        /// Name of the skill
+        name: String,
+        /// What it may lead to without a question: sandboxed (nothing), standard
+        /// (edits) or trusted (edits, commands and web fetches)
+        level: String,
+    },
     /// Verify integrity of installed skills
     Verify,
     /// Validate a skill directory against the Agent Skills spec (content, format, anti-patterns)

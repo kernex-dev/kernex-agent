@@ -4,10 +4,13 @@ use std::path::Path;
 use colored::Colorize;
 
 use super::audit::{log_event, AuditEvent};
-use super::manifest::{compute_sha256, skill_dir, verify_skill, SkillsManifest, VerifyResult};
+use super::manifest::{
+    compute_sha256, skill_dir, skill_file_path, verify_skill, SkillsManifest, VerifyResult,
+};
 use super::parser::{parse_skill_md, parse_source, validate_skill_name, validate_skill_size};
-use super::permissions::{resolve_permissions, PermissionPolicy};
-use super::types::{InstalledSkill, SkillSource, TrustLevel};
+use super::permissions::PermissionPolicy;
+use super::prompt::format_permissions;
+use super::types::{InstalledSkill, Permission, SkillSource, TrustLevel};
 
 pub async fn list_skills(data_dir: &Path) {
     let manifest = SkillsManifest::load(data_dir);
@@ -45,17 +48,9 @@ pub async fn list_skills(data_dir: &Path) {
                 .join(", ")
         );
 
-        if !skill.denied_permissions.is_empty() {
-            println!(
-                "    {} {}",
-                "Denied:".dimmed(),
-                skill
-                    .denied_permissions
-                    .iter()
-                    .map(|p| p.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
+        let denied = skill.trust.denied();
+        if !denied.is_empty() {
+            println!("    {} {}", "Denied:".dimmed(), format_permissions(&denied));
         }
         println!();
     }
@@ -137,16 +132,7 @@ pub async fn add_skill(
     policy: &PermissionPolicy,
     force: bool,
 ) -> Result<(), String> {
-    let trust = match trust_str.to_lowercase().as_str() {
-        "sandboxed" => TrustLevel::Sandboxed,
-        "standard" => TrustLevel::Standard,
-        "trusted" => TrustLevel::Trusted,
-        other => {
-            return Err(format!(
-                "invalid trust level: {other} (use sandboxed, standard, or trusted)"
-            ))
-        }
-    };
+    let trust: TrustLevel = trust_str.parse()?;
 
     let skill_source = parse_source(source).map_err(|e| e.to_string())?;
     let url = skill_source.raw_url();
@@ -228,12 +214,8 @@ pub async fn add_skill(
         ));
     }
 
-    let resolved = resolve_permissions(
-        &skill_manifest.requested_permissions,
-        source,
-        policy,
-        &skill_manifest.name,
-    );
+    let granted = Permission::for_trust_level(trust);
+    let denied = trust.denied();
 
     println!("\n  {} {}", "Skill:".dimmed(), skill_manifest.name.bold());
     println!("  {} {}", "Source:".dimmed(), skill_source.display_source());
@@ -243,27 +225,9 @@ pub async fn add_skill(
         skill_manifest.description
     );
     println!("  {} {trust}", "Trust level:".dimmed());
-    println!(
-        "  {} {}",
-        "Granted:".dimmed(),
-        resolved
-            .granted
-            .iter()
-            .map(|p| p.to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    if !resolved.denied.is_empty() {
-        println!(
-            "  {} {}",
-            "Denied:".dimmed(),
-            resolved
-                .denied
-                .iter()
-                .map(|p| p.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+    println!("  {} {}", "Granted:".dimmed(), format_permissions(&granted));
+    if !denied.is_empty() {
+        println!("  {} {}", "Denied:".dimmed(), format_permissions(&denied));
     }
 
     // Refuse to silently shadow an existing skill from a different source.
@@ -304,8 +268,8 @@ pub async fn add_skill(
         size_bytes: body.len() as u64,
         installed_at: current_timestamp(),
         trust,
-        granted_permissions: resolved.granted,
-        denied_permissions: resolved.denied,
+        granted_permissions: granted,
+        denied_permissions: denied,
         requested_ref: skill_source.git_ref.clone(),
         resolved_commit,
     };
@@ -331,6 +295,74 @@ pub async fn add_skill(
         skill_manifest.name.bold()
     );
 
+    Ok(())
+}
+
+/// Set the trust level of a skill that is already on disk: one installed
+/// earlier, or one the user wrote or copied in by hand.
+pub fn trust_skill(data_dir: &Path, name: &str, level: &str) -> Result<(), String> {
+    let trust: TrustLevel = level.parse()?;
+    let path = skill_file_path(data_dir, name).ok_or_else(|| format!("invalid name: {name}"))?;
+    let body = std::fs::read(&path).map_err(|_| format!("skill not found: {name}"))?;
+    let sha256 = compute_sha256(&body);
+    let mut manifest = SkillsManifest::load(data_dir);
+
+    let mut skill = match manifest.find(name) {
+        Some(entry) if entry.sha256 != sha256 => {
+            return Err(format!(
+                "the SKILL.md of '{name}' changed after install. Check {} and reinstall it, \
+                 or remove it with `kx skills remove {name}`.",
+                path.display()
+            ));
+        }
+        Some(entry) => entry.clone(),
+        None => {
+            let text = String::from_utf8(body.clone())
+                .map_err(|_| "skill file is not valid UTF-8".to_string())?;
+            let declared = parse_skill_md(&text).map_err(|e| e.to_string())?.name;
+            if declared != name {
+                return Err(format!(
+                    "the skill in '{name}' calls itself '{declared}'; the two must match"
+                ));
+            }
+            InstalledSkill {
+                name: name.to_string(),
+                source: "local".to_string(),
+                sha256,
+                size_bytes: body.len() as u64,
+                installed_at: current_timestamp(),
+                trust,
+                granted_permissions: Default::default(),
+                denied_permissions: Default::default(),
+                requested_ref: None,
+                resolved_commit: None,
+            }
+        }
+    };
+    let commands = super::guard::commands_declared_by(&body)?;
+    if !commands.is_empty() {
+        println!("  {}", "This skill runs commands on this machine:".yellow());
+        for command in &commands {
+            println!("    {command}");
+        }
+    }
+    skill.trust = trust;
+    skill.granted_permissions = Permission::for_trust_level(trust);
+    skill.denied_permissions = trust.denied();
+    log_event(
+        data_dir,
+        &AuditEvent::Installed {
+            name: &skill.name,
+            source: &skill.source,
+            sha256: &skill.sha256,
+            trust: &skill.trust,
+        },
+    );
+    manifest.add(skill);
+    manifest
+        .save(data_dir)
+        .map_err(|e| format!("failed to save manifest: {e}"))?;
+    println!("  {} {name} is now {trust}.", "OK".green().bold());
     Ok(())
 }
 
@@ -609,4 +641,36 @@ fn truncate_hash(hash: &str) -> &str {
 
 fn current_timestamp() -> String {
     crate::utils::iso_timestamp()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trust_can_be_changed_for_installed_and_local_skills_only_while_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("skills/mine/SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = "---\nname: mine\ndescription: Notes.\n---\n\nBody.\n";
+        std::fs::write(&path, text).unwrap();
+        let trust = || {
+            SkillsManifest::load(dir.path())
+                .find("mine")
+                .map(|s| s.trust)
+        };
+
+        assert_eq!(trust(), None);
+        trust_skill(dir.path(), "mine", "standard").unwrap();
+        assert_eq!(trust(), Some(TrustLevel::Standard));
+        trust_skill(dir.path(), "mine", "trusted").unwrap();
+        assert_eq!(trust(), Some(TrustLevel::Trusted));
+
+        std::fs::write(&path, format!("{text}More.\n")).unwrap();
+        let err = trust_skill(dir.path(), "mine", "sandboxed").unwrap_err();
+        assert!(err.contains("changed after install"), "{err}");
+        assert!(trust_skill(dir.path(), "mine", "full").is_err());
+        assert!(trust_skill(dir.path(), "absent", "standard").is_err());
+        assert!(trust_skill(dir.path(), "../mine", "standard").is_err());
+    }
 }

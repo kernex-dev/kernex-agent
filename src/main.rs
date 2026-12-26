@@ -9,9 +9,11 @@
 // library crate path (e.g. `use kernex_agent::mem::cli::*`).
 use kernex_agent::agent_sandbox::UserConfig;
 use kernex_agent::approval::{in_foreground, ApprovalHook, Changes};
+use kernex_agent::handoff::as_data;
 #[cfg(feature = "memory-cli")]
 use kernex_agent::mem;
 use kernex_agent::runtime_glue::{report_flags, ReportHookRunner};
+use kernex_agent::skills::limits::SkillLimits;
 use kernex_agent::{
     build_provider, builtins, cli, cli_tools, commands, config, context_needs, data_dir_for,
     loader, prompts, provider_check, scheduler, session, skills, stack, CliHookRunner,
@@ -204,6 +206,9 @@ async fn cmd_skills(action: SkillsAction) -> anyhow::Result<()> {
         SkillsAction::Remove { name } => skills::cli_handler::remove_skill(&data_dir, &name)
             .await
             .map_err(anyhow::Error::msg),
+        SkillsAction::Trust { name, level } => {
+            skills::cli_handler::trust_skill(&data_dir, &name, &level).map_err(anyhow::Error::msg)
+        }
         SkillsAction::Verify => {
             skills::cli_handler::verify_skills(&data_dir).await;
             Ok(())
@@ -282,6 +287,10 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
 
     // The runtime starts whatever commands installed skills declare.
     skills::guard::check_installed(&data_dir).map_err(|e| anyhow::anyhow!(e))?;
+    let limits = SkillLimits::new(&data_dir);
+    if mode == skills::prompt::SkillsPromptMode::FullBodies {
+        limits.mark_read(loaded_skills.iter().map(|s| s.installed.name.as_str()));
+    }
     let runtime = Arc::new(
         RuntimeBuilder::new()
             .data_dir(&data_dir.to_string_lossy())
@@ -291,6 +300,7 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
             .auto_compact(flags.auto_compact)
             .hook_runner(Arc::new(ApprovalHook::new(
                 changes,
+                limits,
                 CliHookRunner {
                     verbose: flags.verbose,
                 },
@@ -715,8 +725,18 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
             // Pre-build one Runtime per unique agent so each runs with its own system prompt.
             // Running a pipeline asks for its work, so it stops for a question
             // only when the user set that.
+            let changes = changes_setting(flags)?.unwrap_or(Changes::Allow);
+            if changes == Changes::Allow {
+                println!(
+                    "{}\n",
+                    "This pipeline edits files and runs commands without asking. \
+                     Use `--changes ask` to approve each one."
+                        .yellow()
+                );
+            }
             let hook = Arc::new(ApprovalHook::new(
-                changes_setting(flags)?.unwrap_or(Changes::Allow),
+                changes,
+                SkillLimits::new(&data_dir),
                 CliHookRunner {
                     verbose: flags.verbose,
                 },
@@ -753,7 +773,7 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
             let handoff_dir = cwd.join(".kx-pipeline").join(&name);
             std::fs::create_dir_all(&handoff_dir)?;
 
-            let mut prev_output: Option<String> = None;
+            let mut prev_output: Option<(String, String)> = None;
 
             for (i, phase) in loaded.topology.phases.iter().enumerate() {
                 let phase_num = i + 1;
@@ -773,7 +793,7 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
                 let prompt = build_phase_prompt(
                     &phase.name,
                     &loaded.topology.topology.name,
-                    prev_output.as_deref(),
+                    prev_output.as_ref(),
                 );
 
                 let output = run_phase_with_retry(
@@ -790,7 +810,7 @@ async fn cmd_pipeline(action: PipelineAction, flags: &ProviderFlags) -> anyhow::
                 std::fs::write(&handoff_file, output.as_bytes())?;
 
                 println!("{}\n", output);
-                prev_output = Some(output);
+                prev_output = Some((phase.name.clone(), output));
             }
 
             println!("{}", "Pipeline complete.".green().bold());
@@ -1020,14 +1040,19 @@ async fn cmd_cron(action: CronAction) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn build_phase_prompt(phase_name: &str, pipeline_name: &str, prev_output: Option<&str>) -> String {
+/// The message for a phase, with the name and output of the one before it.
+fn build_phase_prompt(
+    phase_name: &str,
+    pipeline_name: &str,
+    prev_output: Option<&(String, String)>,
+) -> String {
     let mut prompt = format!(
         "Execute phase '{}' of pipeline '{}'. Work in the current directory.",
         phase_name, pipeline_name
     );
-    if let Some(prev) = prev_output {
+    if let Some((name, output)) = prev_output {
         prompt.push_str("\n\n## Previous phase output\n");
-        prompt.push_str(prev);
+        prompt.push_str(&as_data(&format!("phase '{name}'"), output));
     }
     prompt
 }

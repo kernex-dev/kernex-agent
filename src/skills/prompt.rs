@@ -198,7 +198,7 @@ fn build_skills_catalog(skills: &[LoadedSkill]) -> String {
             "- {} (trust: {}; denied: {})\n",
             s.name,
             s.trust,
-            format_permissions(&s.denied_permissions)
+            format_permissions(&s.trust.denied())
         ));
     }
 
@@ -256,11 +256,11 @@ fn build_skills_bodies(skills: &[LoadedSkill]) -> String {
         ));
         out.push_str(&format!(
             "<!-- GRANTED: {} -->\n",
-            format_permissions(&s.granted_permissions)
+            format_permissions(&Permission::for_trust_level(s.trust))
         ));
         out.push_str(&format!(
             "<!-- DENIED: {} -->\n",
-            format_permissions(&s.denied_permissions)
+            format_permissions(&s.trust.denied())
         ));
         out.push_str(&format!("\n{}\n", skill.content));
         out.push_str(&format!("\n<!-- END SKILL: {} -->\n", s.name));
@@ -354,7 +354,7 @@ mod tests {
         assert!(prompt.contains("Respect the DENIED permissions"));
         assert!(prompt.contains("read its SKILL.md with the read tool"));
         assert!(
-            prompt.contains("- helper (trust: sandboxed; denied: suggest:edits, suggest:commands)")
+            prompt.contains("- helper (trust: sandboxed; denied: context:git, suggest:edits, suggest:commands, suggest:network)")
         );
         assert!(prompt.contains("- builder (trust: trusted; denied: none)"));
         assert!(!prompt.contains("Secret body"));
@@ -370,7 +370,8 @@ mod tests {
         )];
         let prompt = build_skills_prompt(&skills, SkillsPromptMode::FullBodies);
         assert!(prompt.contains("# Helper\nDo it."));
-        assert!(prompt.contains("DENIED: suggest:edits, suggest:commands"));
+        assert!(prompt
+            .contains("DENIED: context:git, suggest:edits, suggest:commands, suggest:network"));
         assert!(!prompt.contains("read its SKILL.md"));
     }
 
