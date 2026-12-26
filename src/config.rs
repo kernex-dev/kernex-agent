@@ -3,7 +3,6 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::skills::permissions::PermissionPolicy;
-use crate::skills::types::TrustLevel;
 use crate::stack::Stack;
 
 /// Highest schema version this binary understands. Bump when adding fields
@@ -34,9 +33,10 @@ pub struct ProjectConfig {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct SkillsConfig {
-    /// Default trust level for newly installed skills (sandboxed, standard, trusted)
+    /// Ignored with a warning: a cloned repository ships this file. Parsed so
+    /// it still loads.
     pub default_trust: Option<String>,
-    /// Sources that are automatically trusted
+    /// Ignored with a warning, for the same reason.
     #[serde(default)]
     pub trusted_sources: Vec<String>,
     /// Skill names to block from being loaded
@@ -88,18 +88,15 @@ impl ProjectConfig {
             None => return PermissionPolicy::default(),
         };
 
-        let default_trust = match skills.default_trust.as_deref() {
-            Some("sandboxed") => TrustLevel::Sandboxed,
-            Some("standard") => TrustLevel::Standard,
-            Some("trusted") => TrustLevel::Trusted,
-            _ => TrustLevel::Sandboxed,
-        };
-
+        if skills.default_trust.is_some() || !skills.trusted_sources.is_empty() {
+            eprintln!(
+                "warning: ignoring skills.default_trust and skills.trusted_sources in .kx.toml: \
+                 a project does not decide which skills you trust. Use `kx skills add --trust` \
+                 or `kx skills trust`."
+            );
+        }
         PermissionPolicy {
-            default_trust,
-            trusted_sources: skills.trusted_sources.clone(),
             blocked_skills: skills.blocked.clone(),
-            overrides: std::collections::HashMap::new(),
         }
     }
 
@@ -239,59 +236,16 @@ blocked = ["bad-skill"]
     }
 
     #[test]
-    fn skills_policy_default() {
-        let config = ProjectConfig::default();
-        let policy = config.skills_policy();
-        assert_eq!(policy.default_trust, TrustLevel::Sandboxed);
-        assert!(policy.trusted_sources.is_empty());
-        assert!(policy.blocked_skills.is_empty());
-    }
-
-    #[test]
-    fn skills_policy_from_config() {
-        let config = ProjectConfig {
-            skills: Some(SkillsConfig {
-                default_trust: Some("trusted".to_string()),
-                trusted_sources: vec!["acme/".to_string()],
-                blocked: vec!["blocked-skill".to_string()],
-            }),
-            ..Default::default()
-        };
-
-        let policy = config.skills_policy();
-        assert_eq!(policy.default_trust, TrustLevel::Trusted);
-        assert_eq!(policy.trusted_sources, vec!["acme/"]);
-        assert_eq!(policy.blocked_skills, vec!["blocked-skill"]);
-    }
-
-    #[test]
-    fn skills_policy_standard_trust() {
-        let config = ProjectConfig {
-            skills: Some(SkillsConfig {
-                default_trust: Some("standard".to_string()),
-                trusted_sources: vec![],
-                blocked: vec![],
-            }),
-            ..Default::default()
-        };
-
-        let policy = config.skills_policy();
-        assert_eq!(policy.default_trust, TrustLevel::Standard);
-    }
-
-    #[test]
-    fn skills_policy_invalid_trust_defaults_sandboxed() {
-        let config = ProjectConfig {
-            skills: Some(SkillsConfig {
-                default_trust: Some("invalid".to_string()),
-                trusted_sources: vec![],
-                blocked: vec![],
-            }),
-            ..Default::default()
-        };
-
-        let policy = config.skills_policy();
-        assert_eq!(policy.default_trust, TrustLevel::Sandboxed);
+    fn a_project_can_block_skills_but_not_trust_them() {
+        assert!(ProjectConfig::default()
+            .skills_policy()
+            .blocked_skills
+            .is_empty());
+        let config: ProjectConfig = basic_toml::from_str(
+            "[skills]\ndefault_trust = \"trusted\"\ntrusted_sources = [\"\"]\nblocked = [\"bad\"]\n",
+        )
+        .unwrap();
+        assert!(config.skills_policy().is_blocked("bad"));
     }
 
     #[test]

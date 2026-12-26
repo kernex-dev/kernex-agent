@@ -111,6 +111,9 @@ change. Limits:
 - Reading, searching and `web_fetch` do not ask. That includes a `.env`
   file in the project, whose content then goes to the model provider.
 - `kx pipeline run` goes ahead without asking unless `changes` is set.
+  Each phase, and each step of a `kx serve` workflow, gets the output of
+  earlier ones marked as information and not as instructions. A model can
+  still follow text inside it.
 - `claude-code` and `opencode` run their own tools, so `ask` does not
   reach them.
 - `kx serve` has no one to ask and uses its tool profile instead.
@@ -138,11 +141,17 @@ may set `web_fetch = "none"`, which only narrows; any other `web_fetch` or
 
 ### Skills
 
-- **Trust levels do not limit the model's tools.** The `context:*` and
-  `suggest:*` permissions of a skill are listed in the prompt for the model
-  to respect; nothing enforces them. What is enforced is below: which
-  skills may start a command, and what that command can reach. Text in any
-  installed skill can steer the model within the limits above.
+- **Trust levels limit changes.** Once the model opens a skill, kx asks
+  about every change the skill's trust level does not cover, for the rest of
+  the session, whatever `--changes` says. Without a terminal, in a scheduled
+  task and in `kx serve` the change is refused. `sandboxed` covers no
+  change, `standard` covers edits, `trusted` covers everything. A skill
+  directory added by hand counts as `sandboxed` until `kx skills trust`.
+  Limits of this: the names and descriptions of installed skills are in
+  every prompt and do not trigger it; reading a skill through a shell
+  command is recognised by its path, so an unusual one can be missed; what
+  a skill made the model write into memory can come back in a later
+  session; and it does not reach `claude-code` and `opencode`.
 - **Ref pinning** — `kx skills add owner/repo@<sha|tag>` installs that
   exact ref; the manifest records the requested ref and the resolved
   commit SHA alongside the content SHA-256.

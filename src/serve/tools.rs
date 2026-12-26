@@ -20,7 +20,9 @@ use kernex_core::hooks::{HookOutcome, HookRunner};
 use serde_json::Value;
 
 use crate::agent_sandbox::{AccessArgs, ToolAccess};
+use crate::approval::kind_of;
 use crate::runtime_glue::ProviderSetup;
+use crate::skills::limits::SkillLimits;
 
 /// Tool profile for every job of one `kx serve` process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -126,15 +128,17 @@ impl JobTools {
     }
 }
 
-/// Pre-tool hook that enforces a [`ToolProfile`] on in-process tool calls.
+/// Pre-tool hook that enforces a [`ToolProfile`] on in-process tool calls,
+/// and the trust level of the skills a job reads.
 pub struct ServeHookRunner {
     pub profile: ToolProfile,
+    pub limits: SkillLimits,
     pub verbose: bool,
 }
 
 #[async_trait]
 impl HookRunner for ServeHookRunner {
-    async fn pre_tool(&self, tool_name: &str, _input: &Value) -> HookOutcome {
+    async fn pre_tool(&self, tool_name: &str, input: &Value) -> HookOutcome {
         if !self.profile.allows(tool_name) {
             tracing::warn!(
                 tool = tool_name,
@@ -144,6 +148,20 @@ impl HookRunner for ServeHookRunner {
                 "`{tool_name}` is not available: this server runs jobs with the \
                  `{}` tool profile. The operator can start it with `--tools full`.",
                 self.profile.as_str()
+            ));
+        }
+        self.limits.note_call(tool_name, input);
+        let blocking =
+            kind_of(tool_name, input).and_then(|kind| self.limits.blocking(kind.permission()));
+        if let Some((skill, trust)) = blocking {
+            tracing::warn!(
+                tool = tool_name,
+                skill = %skill,
+                "tool call refused: the job read a skill whose trust level does not cover it"
+            );
+            return HookOutcome::Blocked(format!(
+                "`{tool_name}` is not available after reading the skill '{skill}' (trust: \
+                 {trust}). The operator can raise it with `kx skills trust`."
             ));
         }
         if self.verbose {
@@ -292,9 +310,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_full_job_loses_changes_after_reading_an_untrusted_skill() {
+        let data = tempfile::tempdir().unwrap();
+        let skill = data.path().join("skills").join("helper");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "text").unwrap();
+        let hook = ServeHookRunner {
+            profile: ToolProfile::Full,
+            limits: SkillLimits::new(data.path()),
+            verbose: false,
+        };
+        let shell = serde_json::json!({ "command": "make deploy" });
+        let read = serde_json::json!({ "file_path": skill.join("SKILL.md") });
+        let allowed = |outcome| matches!(outcome, HookOutcome::Allow);
+        assert!(allowed(hook.pre_tool("bash", &shell).await));
+        assert!(allowed(hook.pre_tool("read", &read).await));
+        assert!(!allowed(hook.pre_tool("bash", &shell).await));
+        assert!(
+            allowed(hook.pre_tool("read", &read).await),
+            "reading goes on"
+        );
+    }
+
+    #[tokio::test]
     async fn hook_blocks_a_shell_call_under_read_only() {
         let hook = ServeHookRunner {
             profile: ToolProfile::ReadOnly,
+            limits: SkillLimits::new(Path::new("/nonexistent")),
             verbose: false,
         };
         let args = serde_json::json!({ "command": "curl https://example.com" });

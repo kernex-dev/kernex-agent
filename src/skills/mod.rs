@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod cli_handler;
 pub mod guard;
+pub mod limits;
 pub mod manifest;
 pub mod parser;
 pub mod permissions;

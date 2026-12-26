@@ -22,6 +22,8 @@ use tokio::sync::Semaphore;
 use tower_http::trace::TraceLayer;
 
 use crate::config::ProjectConfig;
+use crate::handoff::as_data;
+use crate::skills::limits::SkillLimits;
 use crate::{build_provider_with_tools, data_dir_for, job_context_needs, ProviderFlags};
 
 use jobs::{JobRequest, JobStatus, JobStore};
@@ -398,7 +400,10 @@ async fn run_workflow(req: JobRequest, wf: workflow::Workflow) -> Result<(String
         );
 
         let output = run_agent(step_req).await?;
-        outputs.insert(step.id.clone(), output.clone());
+        outputs.insert(
+            step.id.clone(),
+            as_data(&format!("step '{}'", step.id), &output),
+        );
         last_output = output;
     }
 
@@ -413,8 +418,10 @@ async fn run_workflow(req: JobRequest, wf: workflow::Workflow) -> Result<(String
     }
 
     // Auto-run reality-checker as the validation gate for every workflow.
-    let checker_input =
-        format!("Original request: {original_input}\n\nWorkflow output:\n{last_output}");
+    let checker_input = format!(
+        "Original request: {original_input}\n\nWorkflow output:\n{}",
+        as_data("the workflow", &last_output)
+    );
     let checker_req = JobRequest {
         job_id: req.job_id.clone(),
         message: checker_input,
@@ -629,6 +636,7 @@ async fn run_agent(req: JobRequest) -> Result<String, String> {
         .auto_compact(flags.auto_compact)
         .hook_runner(Arc::new(tools::ServeHookRunner {
             profile: req.tools.profile,
+            limits: SkillLimits::new(&data_dir),
             verbose: req.verbose,
         }))
         .build()

@@ -24,6 +24,7 @@ pub mod commands;
 pub mod config;
 #[cfg(feature = "agent-claude")]
 pub mod configurator;
+pub mod handoff;
 #[cfg(feature = "agent-claude")]
 pub mod install;
 pub mod loader;

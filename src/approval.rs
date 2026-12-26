@@ -14,6 +14,10 @@
 //! same session does not, and a script has no terminal. There, `ask`
 //! refuses and says how to allow it.
 //!
+//! A skill the model has read narrows this further: a change its trust level
+//! does not cover is asked about every time, whatever the setting (see
+//! [`SkillLimits`]).
+//!
 //! An agent CLI (`claude-code`, `opencode`) runs its own tools in a child
 //! process, where no hook sees them. `deny` limits it through its tool
 //! list; `ask` does not reach it.
@@ -32,6 +36,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::runtime_glue::CliHookRunner;
+use crate::skills::limits::SkillLimits;
+use crate::skills::types::Permission;
 
 /// What happens when the model wants to change something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, clap::ValueEnum)]
@@ -59,10 +65,11 @@ pub async fn in_foreground<F: Future>(spinner: &ProgressBar, work: F) -> F::Outp
 
 /// What a tool call would do. "All" in an answer covers one kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Kind {
+pub(crate) enum Kind {
     Edit,
     Command,
     Tool,
+    Fetch,
 }
 
 impl Kind {
@@ -71,16 +78,25 @@ impl Kind {
             Kind::Edit => "edits",
             Kind::Command => "commands",
             Kind::Tool => "skill tools",
+            Kind::Fetch => "fetches",
+        }
+    }
+
+    /// What a skill needs before it may lead to such a call.
+    pub(crate) fn permission(self) -> Permission {
+        match self {
+            Kind::Edit => Permission::SuggestEdits,
+            Kind::Command | Kind::Tool => Permission::SuggestCommands,
+            Kind::Fetch => Permission::SuggestNetwork,
         }
     }
 }
 
-/// The kind of a call that needs approval, or `None` for one that only
-/// reads. The runtime ignores case in tool names, so this does too.
-fn kind_of(tool: &str, input: &Value) -> Option<Kind> {
+/// The kind of a call that does more than read local files, or `None`. The runtime ignores case in tool names, so this does too.
+pub(crate) fn kind_of(tool: &str, input: &Value) -> Option<Kind> {
     match tool.to_lowercase().as_str() {
-        // `web_fetch` is off until the user names the hosts it may reach.
-        "read" | "grep" | "glob" | "web_fetch" => None,
+        "read" | "grep" | "glob" => None,
+        "web_fetch" => Some(Kind::Fetch),
         "write" | "edit" => Some(Kind::Edit),
         "bash" => (!only_reads(text(input, "command"))).then_some(Kind::Command),
         _ => Some(Kind::Tool),
@@ -169,6 +185,7 @@ fn describe(tool: &str, kind: Kind, input: &Value) -> String {
             printable(path),
             change(text(input, "old_string"), text(input, "new_string"))
         ),
+        (Kind::Fetch, _) => format!("fetch {}\n", printable(text(input, "url"))),
         (Kind::Tool, _) => format!(
             "use the tool {}\n  {}\n",
             printable(tool),
@@ -250,8 +267,9 @@ fn parse_answer(line: &str) -> Answer {
     }
 }
 
-/// Show `what` and read the answer from the terminal.
-fn ask(what: &str, kind: Kind) -> Answer {
+/// Show `what` and read the answer from the terminal. With `limit`, the
+/// reason a skill gives for asking, an answer covers this one call.
+fn ask(what: &str, kind: Kind, limit: Option<&str>) -> Answer {
     let mut err = std::io::stderr().lock();
     let (title, body) = what.split_once('\n').unwrap_or((what, ""));
     let _ = writeln!(err, "\n{} {}", "kx wants to".yellow().bold(), title.bold());
@@ -263,15 +281,22 @@ fn ask(what: &str, kind: Kind) -> Answer {
         };
         let _ = writeln!(err, "{line}");
     }
-    let _ = write!(
-        err,
-        "Allow? [y]es, [N]o, [a]ll {} this session: ",
-        kind.plural()
-    );
+    let _ = match limit {
+        Some(reason) => write!(err, "{}\nAllow? [y]es, [N]o: ", reason.yellow()),
+        None => write!(
+            err,
+            "Allow? [y]es, [N]o, [a]ll {} this session: ",
+            kind.plural()
+        ),
+    };
     let _ = err.flush();
     let mut line = String::new();
     match std::io::stdin().lock().read_line(&mut line) {
-        Ok(n) if n > 0 => parse_answer(&line),
+        Ok(n) if n > 0 => match parse_answer(&line) {
+            // Not offered here, so not a clear yes.
+            Answer::All if limit.is_some() => Answer::No,
+            answer => answer,
+        },
         _ => Answer::No,
     }
 }
@@ -281,8 +306,10 @@ fn ask(what: &str, kind: Kind) -> Answer {
 enum Verdict {
     Go,
     Ask,
+    /// Ask about this call alone, for the reason given.
+    AskOnce(String),
     /// Refused, with the reason for the user.
-    Refuse(&'static str),
+    Refuse(String),
 }
 
 /// The hook that applies [`Changes`] to every tool call.
@@ -292,32 +319,54 @@ pub struct ApprovalHook {
     terminal: bool,
     /// Kinds the user allowed for the rest of the session.
     allowed: Mutex<HashSet<Kind>>,
+    limits: SkillLimits,
     inner: CliHookRunner,
 }
 
 impl ApprovalHook {
-    pub fn new(changes: Changes, inner: CliHookRunner) -> Self {
+    pub fn new(changes: Changes, limits: SkillLimits, inner: CliHookRunner) -> Self {
         Self {
             changes,
             terminal: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
             allowed: Mutex::default(),
+            limits,
             inner,
         }
     }
 
     fn verdict(&self, kind: Kind, foreground: bool) -> Verdict {
+        let refuse = |reason: &str| Verdict::Refuse(reason.to_string());
+        if self.changes != Changes::Deny {
+            if let Some((skill, trust)) = self.limits.blocking(kind.permission()) {
+                let reason = format!(
+                    "the agent read the skill '{skill}' (trust: {trust}), which may not lead to {}",
+                    kind.plural()
+                );
+                return if foreground && self.terminal {
+                    Verdict::AskOnce(format!("Asking because {reason}."))
+                } else {
+                    Verdict::Refuse(format!(
+                        "{reason}; if you trust it, raise it with `kx skills trust {skill} <level>`"
+                    ))
+                };
+            }
+        }
+        // `web_fetch` is off until the user names the hosts it may reach.
+        if kind == Kind::Fetch {
+            return Verdict::Go;
+        }
         let allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
         match self.changes {
             Changes::Allow => Verdict::Go,
-            Changes::Deny => Verdict::Refuse("changes are off (--changes deny)"),
+            Changes::Deny => refuse("changes are off (--changes deny)"),
             // "All" was the answer to a question about the user's own
             // messages, so it does not reach a scheduled task.
             Changes::Ask if !foreground => {
-                Verdict::Refuse("a background task cannot ask; --changes allow lets it")
+                refuse("a background task cannot ask; --changes allow lets it")
             }
             Changes::Ask if allowed.contains(&kind) => Verdict::Go,
             Changes::Ask if self.terminal => Verdict::Ask,
-            Changes::Ask => Verdict::Refuse("no terminal to ask on; --changes allow lets it"),
+            Changes::Ask => refuse("no terminal to ask on; --changes allow lets it"),
         }
     }
 }
@@ -329,17 +378,23 @@ const REFUSED: &str = "the user did not allow this. Do not try to do it another 
 #[async_trait]
 impl HookRunner for ApprovalHook {
     async fn pre_tool(&self, tool_name: &str, input: &Value) -> HookOutcome {
+        self.limits.note_call(tool_name, input);
         let Some(kind) = kind_of(tool_name, input) else {
             return self.inner.pre_tool(tool_name, input).await;
         };
         let spinner = FOREGROUND.try_with(ProgressBar::clone).ok();
         let answer = match self.verdict(kind, spinner.is_some()) {
             Verdict::Go => Answer::Yes,
-            Verdict::Ask => {
+            verdict @ (Verdict::Ask | Verdict::AskOnce(_)) => {
                 let what = describe(tool_name, kind, input);
+                let limit = match verdict {
+                    Verdict::AskOnce(reason) => Some(reason),
+                    _ => None,
+                };
+                let question = move || ask(&what, kind, limit.as_deref());
                 tokio::task::spawn_blocking(move || match spinner {
-                    Some(spinner) => spinner.suspend(|| ask(&what, kind)),
-                    None => ask(&what, kind),
+                    Some(spinner) => spinner.suspend(question),
+                    None => question(),
                 })
                 .await
                 .unwrap_or(Answer::No)
@@ -387,13 +442,14 @@ mod tests {
             changes,
             terminal,
             allowed: Mutex::default(),
+            limits: SkillLimits::new(Path::new("/nonexistent")),
             inner: CliHookRunner { verbose: false },
         }
     }
 
     #[test]
     fn reading_needs_no_approval_and_the_rest_does() {
-        for tool in ["read", "Grep", "GLOB", "web_fetch"] {
+        for tool in ["read", "Grep", "GLOB"] {
             assert_eq!(kind_of(tool, &json!({})), None, "{tool}");
         }
         // The runtime runs `Write` as `write`.
@@ -465,6 +521,30 @@ mod tests {
         assert_eq!(ask.verdict(Kind::Edit, true), Verdict::Go);
         assert_eq!(ask.verdict(Kind::Command, true), Verdict::Ask);
         assert!(refused(ask.verdict(Kind::Edit, false)));
+    }
+
+    #[test]
+    fn a_skill_that_was_read_overrides_allow_and_all() {
+        for (changes, terminal) in [(Changes::Ask, true), (Changes::Allow, true)] {
+            let hook = hook(changes, terminal);
+            hook.allowed.lock().unwrap().insert(Kind::Edit);
+            assert_eq!(hook.verdict(Kind::Edit, true), Verdict::Go);
+            assert_eq!(hook.verdict(Kind::Fetch, true), Verdict::Go);
+            // Not in any manifest, so nobody vouched for it.
+            hook.limits.mark_read(["helper"]);
+            for kind in [Kind::Edit, Kind::Command, Kind::Tool, Kind::Fetch] {
+                let verdict = hook.verdict(kind, true);
+                assert!(matches!(verdict, Verdict::AskOnce(_)), "{verdict:?}");
+                let verdict = hook.verdict(kind, false);
+                assert!(matches!(verdict, Verdict::Refuse(_)), "{verdict:?}");
+            }
+        }
+        let unattended = hook(Changes::Allow, false);
+        unattended.limits.mark_read(["helper"]);
+        let Verdict::Refuse(reason) = unattended.verdict(Kind::Edit, true) else {
+            panic!("a run without a terminal went ahead");
+        };
+        assert!(reason.contains("kx skills trust helper"), "{reason}");
     }
 
     #[test]

@@ -457,7 +457,9 @@ commands that only read, such as `ls`, `cat a.txt | head` or `git diff`.
 - **Scheduled tasks** (`kx cron`) run in the background and cannot ask. They
   change things only with `allow`.
 - **Pipelines** (`kx pipeline run`) make their changes without asking unless
-  you set `changes`.
+  you set `changes`, and say so when they start.
+- **Skills:** after the model reads a skill you have not trusted for it, kx asks
+  every time, also with `allow` (see [Skills](#skills)).
 - **`claude-code` and `opencode`** run their own tools, which kx does not
   see. `ask` does not reach them. `deny` leaves `claude-code` only its read
   and search tools, and `opencode` does not run with it.
@@ -503,34 +505,30 @@ Skills can also be managed from the interactive REPL with `/skills`, `/skills ad
 
 ### Permission Model
 
-Skills are text-only (SKILL.md), but they influence the AI's behavior. kx uses a permission model to give users control:
+A skill is text that someone else wrote and that the model follows. Its trust level decides what it may lead to. Once the model has read a skill, kx asks about every change that the skill's level does not cover, for the rest of the session. That holds with `--changes allow` and after you answered "all". Without a terminal, in a scheduled task and in `kx serve`, such a change is refused.
 
-| Permission | Description | Risk |
-|---|---|---|
-| `context:files` | Reference project files | Low |
-| `context:git` | Reference git history | Low |
-| `suggest:edits` | Suggest code modifications | Medium |
-| `suggest:commands` | Suggest shell commands | **High** |
-| `suggest:network` | Suggest network requests | **High** |
+The limit starts when the model opens the skill's file, not when the skill is installed. The names and descriptions of all installed skills are in every prompt. `claude-code` and `opencode` run their own tools, so the limit does not reach them.
 
 ### Trust Levels
 
-| Level | Permissions | Use Case |
-|---|---|---|
-| **sandboxed** (default) | `context:files` only | Unknown skills |
-| **standard** | `context:*`, `suggest:edits` | Verified skills |
-| **trusted** | All permissions | Allowlisted sources |
+| Level | Goes ahead under your `--changes` setting | Asked every time | Use it for |
+|---|---|---|---|
+| **sandboxed** (default) | Reading and searching | Edits, commands, web fetches | Skills you have not read |
+| **standard** | Edits | Commands, web fetches | Skills you have read |
+| **trusted** | Edits, commands, web fetches | Nothing | Your own skills and the builtins |
+
+Set it with `kx skills add <source> --trust <level>`, or later with `kx skills trust <name> <level>`. The second one also covers a skill you wrote or copied into `~/.kx/projects/<name>/skills/` yourself. Until then such a skill counts as sandboxed.
 
 ### Configuration
 
-Configure skills behavior in `.kx.toml`:
+Block skills in `.kx.toml`:
 
 ```toml
 [skills]
-default_trust = "sandboxed"
-trusted_sources = ["anthropics/skills", "vercel-labs/agent-skills"]
 blocked = ["suspicious-skill"]
 ```
+
+A project's `.kx.toml` cannot raise trust: `default_trust` and `trusted_sources` are ignored with a warning.
 
 ### Security
 
