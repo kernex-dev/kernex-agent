@@ -621,7 +621,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -710,7 +710,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -948,6 +948,12 @@ dependencies = [
  "wasip3",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "hashbrown"
@@ -1379,9 +1385,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-adapter-core"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "390fccac85be8cc812ebe46271d5aa0de1b30d78322ec6dfec0e5132b252e433"
+checksum = "a22befb948355852017391b81185d1211da110764f428f91e7c73b11c79233df"
 dependencies = [
  "async-trait",
  "serde",
@@ -1438,9 +1444,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-core"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e362a2bd568bd17d9e728cad744e77bcb1e0cfe08b6fb813bf7f4a61e543f79f"
+checksum = "9936e26430ac0e24bb297dc59a6fff1762df430d2a67181124db0a8634dfb04b"
 dependencies = [
  "async-trait",
  "basic-toml",
@@ -1455,9 +1461,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-memory"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4df0ea98e219fb5e1f644bb49d4f2c18e03a0cc09d7cd882d0e5e537a35bf8b"
+checksum = "a1cc2387121507c81462cae13cefe2d4e72538824f325995b704e581e995baf1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1473,9 +1479,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-pipelines"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe0ec335d8cdd160d0a2afe144e3fb93b14e6cbe904104955792602f29c1f5e3"
+checksum = "9544ce86440e75a42e3e01bcd381be8cc297258bce92563efd5e3eef9170e99d"
 dependencies = [
  "basic-toml",
  "kernex-core",
@@ -1485,13 +1491,14 @@ dependencies = [
 
 [[package]]
 name = "kernex-providers"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bfbed40ccbfd9f5960713e9208b7f63363e7ed665700ffdb447ebd66c2adf32"
+checksum = "42b6eaa459ee9e8b207e236db4e8bcbc66175ee19ade35887b3fa48c0b7928c3"
 dependencies = [
  "async-trait",
  "chrono",
  "futures-util",
+ "glob",
  "hmac",
  "kernex-core",
  "kernex-sandbox",
@@ -1510,9 +1517,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-runtime"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc45b75c29c55ca595571efc638cbd730349c79108de94d735e3a166a8d44246"
+checksum = "9e2e5f0d01e78a063b0ebc40ff790e9a9af642e0aaf731941c223b2319e7ea1c"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1529,9 +1536,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-sandbox"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "817aad8ae90f9f1ce11c733dbddd57bfb12eaa178ec44c7b4233275c9279487f"
+checksum = "578001299818998a9107ec6832776536d0f83bd9f922b524696c51195138e095"
 dependencies = [
  "anyhow",
  "landlock",
@@ -1542,9 +1549,9 @@ dependencies = [
 
 [[package]]
 name = "kernex-skills"
-version = "0.14.3"
+version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1528f33461b05880a66286e0bb8d38f84451d745b6580082f2374b3e033d501"
+checksum = "29b8f7958415198af103615e318bc4a7b33bc3f34659cc7e3eb8f635d825e478"
 dependencies = [
  "basic-toml",
  "kernex-core",
@@ -1758,7 +1765,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2058,7 +2065,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2368,7 +2375,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2999,7 +3006,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
