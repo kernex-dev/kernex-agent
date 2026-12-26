@@ -811,7 +811,8 @@ async fn cmd_audit(flags: &ProviderFlags) -> anyhow::Result<()> {
              6. **Security** — hardcoded secrets, insecure patterns\n\
              7. **CI/CD** — build config, missing checks\n\n\
              Provide a structured report with severity levels (critical/warning/info) \
-             and actionable recommendations.",
+             and actionable recommendations. \
+             This is a report: do not change any file.",
             stack, name
         )
     })
@@ -830,7 +831,8 @@ async fn cmd_docs(flags: &ProviderFlags) -> anyhow::Result<()> {
              5. **Changelog** — whether changes are tracked\n\
              6. **Architecture docs** — missing high-level design documentation\n\n\
              For each issue found, suggest specific fixes. \
-             Flag any docs that reference code that no longer exists.",
+             Flag any docs that reference code that no longer exists. \
+             This is a report: do not change any file.",
             stack, name
         )
     })
