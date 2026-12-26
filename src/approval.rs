@@ -235,17 +235,21 @@ fn change(old: &str, new: &str) -> String {
     out
 }
 
-/// `text` without the characters that move the cursor, change the screen
-/// or reorder what is read: the model wrote it, and the user decides on
-/// what they see.
-fn printable(text: &str) -> String {
+/// Characters that show nothing, or reorder what is read. Text can hide
+/// words from the user with them that the model still reads.
+pub fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// `text` without hidden characters and those that move the cursor or
+/// change the screen: someone else wrote it, and the user decides on what
+/// they see.
+pub fn printable(text: &str) -> String {
     text.chars()
         .map(|c| match c {
             '\n' | '\t' => c,
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
-                '\u{fffd}'
-            }
-            c if c.is_control() => '\u{fffd}',
+            c if c.is_control() || is_hidden(c) => '\u{fffd}',
             c => c,
         })
         .collect()

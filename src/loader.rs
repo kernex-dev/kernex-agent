@@ -32,50 +32,52 @@ impl SystemPromptLoader {
         }
     }
 
-    /// Load and merge all available CLAUDE.md files.
-    ///
-    /// Files are concatenated in order: global, project, local.
-    /// Missing files are silently skipped.
-    /// `@import` directives in each file are resolved relative to that file.
-    ///
-    /// The project and local files come with a cloned repository, which can
-    /// carry them as links to a private file of the user. One that resolves
-    /// outside the project is left out.
-    pub fn load(&self) -> String {
-        let candidates: &[&PathBuf] = &[&self.global_path, &self.project_path, &self.local_path];
-
-        let parts: Vec<String> = candidates
-            .iter()
-            .filter(|p| p.exists())
-            .filter(|p| self.may_read(p))
-            .filter_map(|p| {
-                let content = std::fs::read_to_string(p).ok()?;
-                let base_dir = p.parent().unwrap_or_else(|| Path::new("."));
-                Some(resolve_imports(&content, base_dir))
-            })
-            .collect();
-
-        parts.join("\n\n")
+    /// The user's own instructions, for every project.
+    pub fn load_global(&self) -> String {
+        read_with_imports(&self.global_path).unwrap_or_default()
     }
 
-    fn may_read(&self, file: &Path) -> bool {
-        // The user's own file, which may be a link into their dotfiles.
-        if file == self.global_path {
-            return true;
-        }
-        let root = self.project_path.parent().map(Path::canonicalize);
-        let (Some(Ok(root)), Ok(target)) = (root, file.canonicalize()) else {
-            return false;
+    /// The files the project brings, as (name, text). They come with a
+    /// cloned repository, so the caller asks before using them.
+    ///
+    /// A file that resolves outside the project is left out: a repository
+    /// can carry `CLAUDE.md` as a link to a private file of the user.
+    pub fn load_project(&self) -> Vec<(String, String)> {
+        let Some(root) = self
+            .project_path
+            .parent()
+            .and_then(|dir| dir.canonicalize().ok())
+        else {
+            return Vec::new();
         };
-        let inside = target.starts_with(&root);
-        if !inside {
-            tracing::warn!(
-                "ignoring {}: it links to a file outside the project",
-                file.display()
-            );
-        }
-        inside
+        let global = self.global_path.canonicalize().ok();
+        [
+            ("CLAUDE.md", &self.project_path),
+            (".kx/CLAUDE.md", &self.local_path),
+        ]
+        .into_iter()
+        .filter_map(|(name, path)| {
+            let target = path.canonicalize().ok()?;
+            // In the home directory the local file is the global one.
+            if global.as_ref() == Some(&target) {
+                return None;
+            }
+            if !target.starts_with(&root) {
+                tracing::warn!("ignoring {name}: it is a link to a file outside the project");
+                return None;
+            }
+            Some((name.to_string(), read_with_imports(path)?))
+        })
+        .collect()
     }
+}
+
+fn read_with_imports(path: &Path) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    Some(resolve_imports(
+        &content,
+        path.parent().unwrap_or_else(|| Path::new(".")),
+    ))
 }
 
 /// Maximum size for an imported file. Anything larger is silently dropped to
@@ -158,107 +160,62 @@ mod tests {
         (path, dir)
     }
 
-    #[test]
-    fn load_no_files_returns_empty() {
-        let (tmp, _guard) = tmp_dir("empty");
-        let loader = SystemPromptLoader {
-            global_path: tmp.join("g.md"),
-            project_path: tmp.join("p.md"),
-            local_path: tmp.join("l.md"),
-        };
-        assert!(loader.load().is_empty());
+    fn loader(home: &Path, cwd: &Path) -> SystemPromptLoader {
+        SystemPromptLoader {
+            global_path: home.join(".kx/CLAUDE.md"),
+            project_path: cwd.join("CLAUDE.md"),
+            local_path: cwd.join(".kx/CLAUDE.md"),
+        }
     }
 
     #[test]
-    fn load_single_project_file() {
-        let (tmp, _guard) = tmp_dir("single");
-        let path = tmp.join("CLAUDE.md");
-        fs::write(&path, "Be helpful.").unwrap();
+    fn the_users_file_and_the_projects_files_are_kept_apart() {
+        let (home, _h) = tmp_dir("home");
+        let (cwd, _c) = tmp_dir("cwd");
+        assert!(loader(&home, &cwd).load_global().is_empty());
+        assert!(loader(&home, &cwd).load_project().is_empty());
 
-        let loader = SystemPromptLoader {
-            global_path: tmp.join("missing_g.md"),
-            project_path: path,
-            local_path: tmp.join("missing_l.md"),
-        };
-        assert_eq!(loader.load(), "Be helpful.");
-    }
-
-    #[test]
-    fn load_merges_all_three_files() {
-        let (tmp, _guard) = tmp_dir("merge");
-        fs::write(tmp.join("global.md"), "Global rules.").unwrap();
-        fs::write(tmp.join("project.md"), "Project rules.").unwrap();
-        fs::write(tmp.join("local.md"), "Local rules.").unwrap();
-
-        let loader = SystemPromptLoader {
-            global_path: tmp.join("global.md"),
-            project_path: tmp.join("project.md"),
-            local_path: tmp.join("local.md"),
-        };
-        let result = loader.load();
-        assert!(result.contains("Global rules."));
-        assert!(result.contains("Project rules."));
-        assert!(result.contains("Local rules."));
-    }
-
-    #[test]
-    fn load_order_global_before_project_before_local() {
-        let (tmp, _guard) = tmp_dir("order");
-        fs::write(tmp.join("a.md"), "first").unwrap();
-        fs::write(tmp.join("b.md"), "second").unwrap();
-        fs::write(tmp.join("c.md"), "third").unwrap();
-
-        let loader = SystemPromptLoader {
-            global_path: tmp.join("a.md"),
-            project_path: tmp.join("b.md"),
-            local_path: tmp.join("c.md"),
-        };
-        let result = loader.load();
-        let pos_first = result.find("first").unwrap_or(usize::MAX);
-        let pos_second = result.find("second").unwrap_or(usize::MAX);
-        let pos_third = result.find("third").unwrap_or(usize::MAX);
-        assert!(pos_first < pos_second);
-        assert!(pos_second < pos_third);
-    }
-
-    #[test]
-    fn load_skips_missing_files_silently() {
-        let (tmp, _guard) = tmp_dir("skip");
-        fs::write(tmp.join("project.md"), "only project").unwrap();
-
-        let loader = SystemPromptLoader {
-            global_path: tmp.join("missing_g.md"),
-            project_path: tmp.join("project.md"),
-            local_path: tmp.join("missing_l.md"),
-        };
-        assert_eq!(loader.load(), "only project");
+        fs::create_dir(home.join(".kx")).unwrap();
+        fs::create_dir(cwd.join(".kx")).unwrap();
+        fs::write(home.join(".kx/CLAUDE.md"), "mine").unwrap();
+        fs::write(cwd.join("CLAUDE.md"), "project\n@import more.md").unwrap();
+        fs::write(cwd.join("more.md"), "imported").unwrap();
+        fs::write(cwd.join(".kx/CLAUDE.md"), "local").unwrap();
+        assert_eq!(loader(&home, &cwd).load_global(), "mine");
+        assert_eq!(
+            loader(&home, &cwd).load_project(),
+            [
+                ("CLAUDE.md".to_string(), "project\nimported".to_string()),
+                (".kx/CLAUDE.md".to_string(), "local".to_string()),
+            ]
+        );
+        // Run from the home directory, `.kx/CLAUDE.md` is the user's own.
+        assert!(loader(&home, &home).load_project().is_empty());
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_project_file_that_links_outside_is_not_read() {
+    fn a_link_out_of_the_project_is_not_read() {
         use std::os::unix::fs::symlink;
         let (home, _h) = tmp_dir("home");
         let (cwd, _c) = tmp_dir("cwd");
-        fs::create_dir(cwd.join(".kx")).unwrap();
         fs::write(home.join("credentials"), "secret").unwrap();
-        fs::write(home.join("dotfile.md"), "mine").unwrap();
-        symlink(home.join("dotfile.md"), home.join("global.md")).unwrap();
         symlink(home.join("credentials"), cwd.join("CLAUDE.md")).unwrap();
+        fs::create_dir(cwd.join(".kx")).unwrap();
         symlink(home.join("credentials"), cwd.join(".kx/CLAUDE.md")).unwrap();
-        let loader = SystemPromptLoader {
-            global_path: home.join("global.md"),
-            project_path: cwd.join("CLAUDE.md"),
-            local_path: cwd.join(".kx/CLAUDE.md"),
-        };
-        // The user's own file may be a link.
-        assert_eq!(loader.load(), "mine");
+        assert!(loader(&home, &cwd).load_project().is_empty());
 
-        // The common link to AGENTS.md next to it still works.
+        // The user's own file may be a link.
+        fs::create_dir(home.join(".kx")).unwrap();
+        fs::write(home.join("dotfile.md"), "mine").unwrap();
+        symlink(home.join("dotfile.md"), home.join(".kx/CLAUDE.md")).unwrap();
+        assert_eq!(loader(&home, &cwd).load_global(), "mine");
+
+        // The common link to AGENTS.md next to it works.
         fs::remove_file(cwd.join("CLAUDE.md")).unwrap();
         fs::write(cwd.join("AGENTS.md"), "rules").unwrap();
         symlink("AGENTS.md", cwd.join("CLAUDE.md")).unwrap();
-        assert_eq!(loader.load(), "mine\n\nrules");
+        assert_eq!(loader(&home, &cwd).load_project()[0].1, "rules");
     }
 
     #[test]

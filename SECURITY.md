@@ -139,6 +139,20 @@ only from `~/.kx/config.toml` and the command line. A project's `.kx.toml`
 may set `web_fetch = "none"`, which only narrows; any other `web_fetch` or
 `read_paths` there is ignored with a warning.
 
+### Project instructions need your consent
+
+`CLAUDE.md`, `.kx/CLAUDE.md` and `system_prompt` in `.kx.toml` go into the
+system prompt only after you accepted that exact text for that checkout, in
+the question kx asks or with `kx trust`. A changed text asks again. Without
+a terminal, text nobody accepted is left out. The answers are in the
+project's data directory, which tools cannot write. A `CLAUDE.md` that
+links to a file outside the project is ignored.
+
+This covers what kx puts into the prompt. The model can still read any file
+of the project with its tools, and the text in it can steer the model within
+the limits above. The `claude` and `opencode` CLIs may load instruction
+files of the project on their own.
+
 ### Skills
 
 - **Trust levels limit changes.** Once the model opens a skill, kx asks
@@ -152,6 +166,10 @@ may set `web_fetch = "none"`, which only narrows; any other `web_fetch` or
   command is recognised by its path, so an unusual one can be missed; what
   a skill made the model write into memory can come back in a later
   session; and it does not reach `claude-code` and `opencode`.
+- **Review before install** — `kx skills add` prints the whole text, counts
+  hidden characters (zero-width, direction marks, tag characters), says when
+  the source is not pinned to a commit, and asks. Without a terminal it
+  refuses unless `--yes` is given.
 - **Ref pinning** — `kx skills add owner/repo@<sha|tag>` installs that
   exact ref; the manifest records the requested ref and the resolved
   commit SHA alongside the content SHA-256.
@@ -305,8 +323,7 @@ profile is not readable by others.
 
 - Keep your AI provider's CLI or SDK updated
 - Don't run kx as root
-- Review `.kx.toml` before using third-party project configs
-- Review skill permissions before installing community skills (`kx skills
-  add` shows granted/denied permissions before writing anything)
+- Read a third-party project's instructions before you accept them (`[v]iew`)
+- Read a community skill before installing it (`kx skills add` shows it)
 - Pin skills to a commit SHA for reproducible installs
 - Use `kx skills verify` after installing skills from untrusted sources

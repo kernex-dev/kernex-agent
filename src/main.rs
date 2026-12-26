@@ -16,8 +16,8 @@ use kernex_agent::runtime_glue::{report_flags, ReportHookRunner};
 use kernex_agent::skills::limits::SkillLimits;
 use kernex_agent::{
     build_provider, builtins, cli, cli_tools, commands, config, context_needs, data_dir_for,
-    loader, prompts, provider_check, scheduler, session, skills, stack, CliHookRunner,
-    ProviderFlags, PROVIDERS,
+    loader, project_trust, prompts, provider_check, scheduler, session, skills, stack,
+    CliHookRunner, ProviderFlags, PROVIDERS,
 };
 
 use std::sync::Arc;
@@ -121,6 +121,7 @@ async fn run() -> anyhow::Result<()> {
         Some(Command::Pipeline { action }) => cmd_pipeline(action, &provider_flags).await,
         Some(Command::Skills { action }) => cmd_skills(action).await,
         Some(Command::Cron { action }) => cmd_cron(action).await,
+        Some(Command::Trust { revoke }) => cmd_trust(revoke, &provider_flags),
         #[cfg(feature = "serve")]
         Some(Command::Serve {
             host,
@@ -184,6 +185,16 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
+fn cmd_trust(revoke: bool, flags: &ProviderFlags) -> anyhow::Result<()> {
+    let cwd = std::env::current_dir()?;
+    let config = config::ProjectConfig::load(&cwd)?;
+    let name = flags
+        .project
+        .clone()
+        .unwrap_or_else(|| stack::project_name(&cwd));
+    project_trust::run_command(&data_dir_for(&name), &cwd, &config, revoke)
+}
+
 async fn cmd_skills(action: SkillsAction) -> anyhow::Result<()> {
     let cwd = std::env::current_dir()?;
     let project_config = config::ProjectConfig::load(&cwd)?;
@@ -200,7 +211,8 @@ async fn cmd_skills(action: SkillsAction) -> anyhow::Result<()> {
             source,
             trust,
             force,
-        } => skills::cli_handler::add_skill(&data_dir, &source, &trust, &policy, force)
+            yes,
+        } => skills::cli_handler::add_skill(&data_dir, &source, &trust, &policy, force, yes)
             .await
             .map_err(anyhow::Error::msg),
         SkillsAction::Remove { name } => skills::cli_handler::remove_skill(&data_dir, &name)
@@ -228,25 +240,24 @@ async fn cmd_skills(action: SkillsAction) -> anyhow::Result<()> {
     }
 }
 
-/// The dev prompt plus the project's own instructions: its CLAUDE.md files
-/// and the `system_prompt` of `.kx.toml`.
+/// The dev prompt, the user's `~/.kx/CLAUDE.md` and, once accepted, the
+/// project's own instructions (see [`project_trust`]).
 fn project_system_prompt(
     stack: stack::Stack,
     project_name: &str,
     cwd: &std::path::Path,
+    data_dir: &std::path::Path,
     config: &config::ProjectConfig,
 ) -> String {
     let mut prompt = prompts::dev_system_prompt(stack, project_name, cwd);
 
-    let claude_md = loader::SystemPromptLoader::new(cwd).load();
-    if !claude_md.is_empty() {
-        prompt.push_str("\n\n");
-        prompt.push_str(&claude_md);
-    }
-
-    if let Some(extra) = &config.system_prompt {
-        prompt.push_str("\n\n## Project-specific instructions\n");
-        prompt.push_str(extra);
+    let global = loader::SystemPromptLoader::new(cwd).load_global();
+    let project = project_trust::accepted_text(data_dir, cwd, config).unwrap_or_default();
+    for text in [global, project] {
+        if !text.is_empty() {
+            prompt.push_str("\n\n");
+            prompt.push_str(&text);
+        }
     }
     prompt
 }
@@ -267,8 +278,13 @@ async fn cmd_dev(one_shot: Option<String>, flags: &ProviderFlags) -> anyhow::Res
 
     let data_dir = data_dir_for(&project_name);
 
-    let mut system_prompt =
-        project_system_prompt(detected_stack, &project_name, &cwd, &project_config);
+    let mut system_prompt = project_system_prompt(
+        detected_stack,
+        &project_name,
+        &cwd,
+        &data_dir,
+        &project_config,
+    );
 
     let skills_manifest = skills::manifest::SkillsManifest::load(&data_dir);
     let loaded_skills = skills::prompt::load_skills(&data_dir, skills_manifest.list());
@@ -910,7 +926,13 @@ async fn run_oneshot_command(
     let (provider, _model_label) = build_provider(flags, &project_config, &data_dir)?;
     provider_check::check_provider(provider.as_ref(), flags).await?;
 
-    let system_prompt = project_system_prompt(detected_stack, &project_name, &cwd, &project_config);
+    let system_prompt = project_system_prompt(
+        detected_stack,
+        &project_name,
+        &cwd,
+        &data_dir,
+        &project_config,
+    );
 
     // The runtime starts whatever commands installed skills declare.
     skills::guard::check_installed(&data_dir).map_err(|e| anyhow::anyhow!(e))?;

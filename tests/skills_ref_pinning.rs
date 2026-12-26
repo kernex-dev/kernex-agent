@@ -53,6 +53,7 @@ async fn pinned_install_records_and_delivers_exact_ref() {
         "sandboxed",
         &PermissionPolicy::default(),
         false,
+        true,
     )
     .await
     .expect("pinned install failed");

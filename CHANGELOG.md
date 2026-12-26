@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `kx skills trust <name> <level>` changes the trust level of an installed
   skill, or sets it for one you wrote or copied in yourself.
+- **kx asks before it uses a project's own instructions.** `CLAUDE.md`,
+  `.kx/CLAUDE.md` and `system_prompt` in `.kx.toml` reach the prompt after you
+  accept them, once per checkout and again when the text changes. `kx trust`
+  accepts them without the question and `kx trust --revoke` undoes it.
+- `kx skills add` shows the whole text of a skill, warns about hidden
+  characters and unpinned sources, and asks before installing.
 - `kx pipeline run` says at the start when it will make changes without
   asking.
 
@@ -22,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   terminal, in scheduled tasks and in `kx serve --tools full` it refuses. If a
   script depends on a skill, raise it with `kx skills trust`. The builtin
   skills are trusted.
+- **Breaking: without a terminal, project instructions nobody accepted are
+  left out**, with a note. Run `kx trust` first in a CI job that needs them.
+- **Breaking: without a terminal, `kx skills add` needs `--yes`.**
 - **Breaking: a project's `.kx.toml` cannot say which skills are trusted.**
   `skills.default_trust` and `skills.trusted_sources` are ignored with a
   warning. `skills.blocked` works as before.

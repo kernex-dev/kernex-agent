@@ -404,6 +404,18 @@ model = "claude-sonnet-4-6"          # Must be a model of the provider kx runs w
 timeout_secs = 300                   # Request timeout in seconds
 ```
 
+### Project instructions
+
+kx adds `CLAUDE.md`, `.kx/CLAUDE.md` and the `system_prompt` of `.kx.toml` to the system prompt, where the agent follows them as if you had written them. In a cloned repository someone else did. So kx asks before it uses them the first time, and again when their text changes:
+
+```
+This project brings instructions for the agent: CLAUDE.md (42 lines)
+The agent will follow them as if they were yours.
+Use them? [y]es, [N]o, [v]iew:
+```
+
+`kx trust` shows and accepts them without the question, and `kx trust --revoke` stops using them. Without a terminal, instructions nobody accepted are left out with a note, so run `kx trust` first in a CI job that needs them. Your own `~/.kx/CLAUDE.md` always applies.
+
 ### Tool access
 
 The agent's tools work inside the project directory. Three settings
@@ -488,6 +500,9 @@ kx supports the [Agent Skills](https://agentskills.io) standard — an open form
 # Install from GitHub
 kx skills add anthropics/skills/skills/frontend-design
 
+# Pin to a commit, and install without the question (for scripts)
+kx skills add <owner>/<repo>/<path>@<commit-sha> --yes
+
 # Install with specific trust level
 kx skills add vercel-labs/agent-skills/skills/web-design-guidelines --trust standard
 
@@ -500,6 +515,8 @@ kx skills verify
 # Remove a skill
 kx skills remove frontend-design
 ```
+
+`kx skills add` shows the whole text of the skill, warns about hidden characters and about a source that is not pinned to a commit, and asks before it writes anything. Without a terminal it needs `--yes`.
 
 Skills can also be managed from the interactive REPL with `/skills`, `/skills add`, `/skills remove`, and `/skills verify`.
 
