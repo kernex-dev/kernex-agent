@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-26
+
 ### Changed
 
+- **kx runs on the kernex 0.14.4 crates.**
 - **`kx audit` and `kx docs` read the project's instructions**: its
   `CLAUDE.md` files and the `system_prompt` of `.kx.toml`, as `kx dev` does.
 - **`kx doctor` checks the Ollama model.** It said the provider was fine
@@ -22,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The first message gets an answer.** kx introduced itself and asked for
+  your name instead, until a fact about you was stored. The fix is in
+  kernex 0.14.4, as are the next two.
+- **kx recalls what you told it in earlier sessions** when a new question
+  shares words with it. Only an exact repeat was found before.
+- **The model's file search works** for patterns such as `src/*.rs` and
+  `**/*.rs`, and `grep` reads `a|b` on machines without ripgrep.
 - **`kx audit` and `kx docs` exit with 1 when they fail.** They printed the
   error and exited with 0, so a CI job passed.
 - **`kx audit` and `kx docs` cannot change the project.** The model often
