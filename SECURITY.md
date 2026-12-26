@@ -19,8 +19,8 @@ recommended remediation; backports are not provided.
 
 | Version | Supported |
 |---------|-----------|
-| 0.7.x   | Yes       |
-| < 0.7   | No        |
+| 0.12.x  | Yes       |
+| < 0.12  | No        |
 
 ## Security Model
 
