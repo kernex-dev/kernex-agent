@@ -66,16 +66,10 @@
 # ------------------------------------------------------------------------------
 # Skills Configuration
 # ------------------------------------------------------------------------------
-# Control how skills are loaded and trusted.
+# Control which skills are loaded. How far a skill is trusted is not set here:
+# use `kx skills add --trust` or `kx skills trust`.
 #
 # [skills]
-#
-# Default trust level for newly installed skills.
-# Values: "sandboxed" (safest), "standard", "trusted" (full access)
-# default_trust = "sandboxed"
-#
-# Auto-trust skills from these GitHub sources (owner/ or owner/repo format).
-# trusted_sources = ["anthropics/", "vercel-labs/"]
 #
 # Block these skills from loading (by name).
 # blocked = ["suspicious-skill"]
@@ -100,5 +94,4 @@
 # timeout_secs = 600
 #
 # [skills]
-# default_trust = "sandboxed"
-# trusted_sources = ["anthropics/"]
+# blocked = ["suspicious-skill"]

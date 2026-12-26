@@ -105,6 +105,13 @@ pub enum Command {
     Init,
     /// Diagnose the local install: provider availability, env vars, data dir
     Doctor,
+    /// Accept this project's own instructions (CLAUDE.md, .kx/CLAUDE.md and
+    /// system_prompt in .kx.toml), so that kx uses them
+    Trust {
+        /// Stop using them
+        #[arg(long)]
+        revoke: bool,
+    },
     /// Run a multi-agent pipeline
     Pipeline {
         #[command(subcommand)]
@@ -451,6 +458,9 @@ pub enum SkillsAction {
         /// a different source. Required to shadow a trusted builtin.
         #[arg(long)]
         force: bool,
+        /// Install without the question. The text is still shown.
+        #[arg(short, long)]
+        yes: bool,
     },
     /// Remove an installed skill
     Remove {
@@ -689,6 +699,7 @@ mod tests {
                 source,
                 trust,
                 force: _,
+                yes: _,
             } = action
             {
                 assert_eq!(source, "acme/repo");
@@ -711,6 +722,7 @@ mod tests {
                 source,
                 trust,
                 force: _,
+                yes: _,
             } = action
             {
                 assert_eq!(source, "acme/repo");

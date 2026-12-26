@@ -3,6 +3,9 @@ use std::path::Path;
 
 use colored::Colorize;
 
+use crate::approval::{is_hidden, printable};
+use crate::project_trust::{has_terminal, read_answer};
+
 use super::audit::{log_event, AuditEvent};
 use super::manifest::{
     compute_sha256, skill_dir, skill_file_path, verify_skill, SkillsManifest, VerifyResult,
@@ -125,12 +128,40 @@ async fn resolve_commit_sha(skill_source: &SkillSource) -> Option<String> {
     }
 }
 
+/// Show the whole text of a skill before it is installed: the model will
+/// follow it, and the end of a long file is where something would hide.
+fn show_for_review(source: &SkillSource, commit: Option<&str>, text: &str) {
+    println!("\n  {}\n", "The agent will read this text:".bold());
+    for line in printable(text).lines() {
+        println!("  | {line}");
+    }
+    println!();
+    // A byte order mark at the start is common and harmless.
+    let hidden = text.chars().skip(1).filter(|c| is_hidden(*c)).count();
+    if hidden > 0 {
+        println!(
+            "  {} it has {hidden} hidden characters, shown as \u{fffd}. They can carry words that \
+             only the model reads.",
+            "warning:".yellow().bold()
+        );
+    }
+    if !source.ref_is_full_sha() {
+        println!(
+            "  {} not pinned to a commit, so another install can bring another text. Pinned: {}@{}",
+            "note:".yellow(),
+            source.display_source(),
+            commit.unwrap_or("<commit-sha>")
+        );
+    }
+}
+
 pub async fn add_skill(
     data_dir: &Path,
     source: &str,
     trust_str: &str,
     policy: &PermissionPolicy,
     force: bool,
+    yes: bool,
 ) -> Result<(), String> {
     let trust: TrustLevel = trust_str.parse()?;
 
@@ -247,6 +278,28 @@ pub async fn add_skill(
         }
     }
 
+    let resolved_commit = resolve_commit_sha(&skill_source).await;
+    if let Some(ref sha) = resolved_commit {
+        println!("  {} {}", "Commit:".dimmed(), sha);
+    }
+    show_for_review(&skill_source, resolved_commit.as_deref(), &content_str);
+    if !yes {
+        if !has_terminal() {
+            return Err(
+                "not installed: there is no terminal to ask on. Read the text above, then pass \
+                 `--yes`, best with a source pinned to a commit."
+                    .to_string(),
+            );
+        }
+        let question = format!(
+            "Install '{}' at trust level {trust}? [y]es, [N]o: ",
+            skill_manifest.name
+        );
+        if !matches!(read_answer(&question).as_str(), "y" | "yes") {
+            return Err("not installed".to_string());
+        }
+    }
+
     let skill_path = skill_dir(data_dir).join(&skill_manifest.name);
     std::fs::create_dir_all(&skill_path)
         .map_err(|e| format!("failed to create skill directory: {e}"))?;
@@ -255,11 +308,6 @@ pub async fn add_skill(
     std::fs::write(&file_path, &body).map_err(|e| format!("failed to write skill file: {e}"))?;
 
     let sha256 = compute_sha256(&body);
-
-    let resolved_commit = resolve_commit_sha(&skill_source).await;
-    if let Some(ref sha) = resolved_commit {
-        println!("  {} {}", "Commit:".dimmed(), sha);
-    }
 
     let installed = InstalledSkill {
         name: skill_manifest.name.clone(),

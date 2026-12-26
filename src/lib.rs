@@ -31,6 +31,7 @@ pub mod loader;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod mem;
+pub mod project_trust;
 pub mod prompts;
 pub mod provider_check;
 pub mod provider_detect;
